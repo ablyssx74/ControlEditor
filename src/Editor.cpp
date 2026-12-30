@@ -546,7 +546,13 @@ Render(const char* name, const char* output)
 	}
 	PreviewView preview;
 	preview.Update(theme);
-	BBitmapStream stream(preview.Bitmap());
+	// the window shows the bitmap with B_OP_COPY, but in a file the alpha that
+	// drawing leaves behind (on Haiku) would be holes in the picture
+	BBitmap* picture = preview.Bitmap();
+	uint8* bits = (uint8*)picture->Bits();
+	for (int32 i = 3; i < picture->BitsLength(); i += 4)
+		bits[i] = 255;
+	BBitmapStream stream(picture);
 	BFile file(output, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	status_t status = file.InitCheck();
 	if (status == B_OK) {
