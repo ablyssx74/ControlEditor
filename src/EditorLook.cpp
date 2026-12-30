@@ -1,0 +1,948 @@
+#include "EditorLook.h"
+
+#include <Autolock.h>
+#include <GradientLinear.h>
+#include <Region.h>
+#include <View.h>
+
+#include <algorithm>
+#include <math.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+
+static rgb_color
+Mix(rgb_color a, rgb_color b, float amount)
+{
+	rgb_color result;
+	result.red = (uint8)(a.red + (b.red - a.red) * amount);
+	result.green = (uint8)(a.green + (b.green - a.green) * amount);
+	result.blue = (uint8)(a.blue + (b.blue - a.blue) * amount);
+	result.alpha = a.alpha;
+	return result;
+}
+
+
+enum { kMotionCheck, kMotionRadio, kMotionHover, kMotionPulse, kMotionStripes };
+
+static const rgb_color kWhite = { 255, 255, 255, 255 };
+static const rgb_color kBlack = { 0, 0, 0, 255 };
+
+
+EditorLook::EditorLook(const Theme& theme, bool follow)
+	:
+	fTheme(theme),
+	fLock("control editor look"),
+	fFollow(follow),
+	fOff(false),
+	fChecked(0),
+	fSeenPanel(),
+	fModified()
+{
+}
+
+
+// True when the user reverted: a running app then draws the stock look again.
+bool
+EditorLook::_Off()
+{
+	if (!fFollow)
+		return false;
+
+	BAutolock lock(fLock);
+	bigtime_t now = system_time();
+	// Apply and Revert write their files first and then set the colors, so a
+	// changed color means: look now, the redraws it causes are the only ones
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	if (now - fChecked > 1000000 || panel != fSeenPanel) {
+		fChecked = now;
+		fSeenPanel = panel;
+		fOff = access(SettingsPath("off").String(), F_OK) == 0;
+		struct stat info;
+		BString path = SettingsPath("active.theme");
+		if (stat(path.String(), &info) == 0 && (info.st_mtim.tv_sec != fModified.tv_sec
+				|| info.st_mtim.tv_nsec != fModified.tv_nsec)) {
+			fModified = info.st_mtim;
+			LoadTheme(path.String(), fTheme);
+		}
+	}
+	return fOff;
+}
+
+
+bool
+EditorLook::_Animates(uint32 which) const
+{
+	return (fTheme.animations & kAnimate) != 0 && (fTheme.animations & which) != 0;
+}
+
+
+// several threads draw at once, so Motion is used under the lock
+float
+EditorLook::_Change(BView* view, int32 kind, BRect where, bool value, bigtime_t duration)
+{
+	BAutolock lock(fLock);
+	return fMotion.Change(view, kind, where, value, duration);
+}
+
+
+float
+EditorLook::_Loop(BView* view, int32 kind, BRect where, bigtime_t period)
+{
+	BAutolock lock(fLock);
+	return fMotion.Loop(view, kind, where, period);
+}
+
+
+// The part "amount" (0..1) of a mark: lines are drawn along, shapes grow.
+void
+EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount)
+{
+	if (mark.count == 0 || amount <= 0)
+		return;
+	float scaleX = box.Width() / kMarkGrid, scaleY = box.Height() / kMarkGrid;
+	BPoint points[kMarkPoints];
+	for (int32 i = 0; i < mark.count; i++) {
+		points[i].Set(box.left + mark.x[i] * scaleX, box.top + mark.y[i] * scaleY);
+		if (mark.filled) {
+			BPoint center((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+			points[i].x = center.x + (points[i].x - center.x) * amount;
+			points[i].y = center.y + (points[i].y - center.y) * amount;
+		}
+	}
+
+	view->PushState();
+	view->SetPenSize(std::max(2.0f, floorf(box.Width() / 6)));
+	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+
+	if (mark.filled) {
+		for (int32 first = 0; first < mark.count;) {
+			int32 end = first + 1;
+			while (end < mark.count && !mark.start[end])
+				end++;
+			if (end - first >= 3)
+				view->FillPolygon(points + first, end - first);
+			else
+				view->StrokeLine(points[first], points[end - 1]);
+			first = end;
+		}
+	} else {
+		float total = 0;
+		for (int32 i = 1; i < mark.count; i++) {
+			if (!mark.start[i])
+				total += hypotf(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+		}
+		float left = total * amount;
+		for (int32 i = 0; i < mark.count; i++) {
+			if (mark.start[i]) {
+				// a lone point is a dot
+				if (i + 1 == mark.count || mark.start[i + 1])
+					view->StrokeLine(points[i], points[i]);
+				continue;
+			}
+			float length = hypotf(points[i].x - points[i - 1].x,
+				points[i].y - points[i - 1].y);
+			if (left <= 0)
+				break;
+			float part = length > 0 ? std::min(1.0f, left / length) : 1;
+			view->StrokeLine(points[i - 1], BPoint(
+				points[i - 1].x + (points[i].x - points[i - 1].x) * part,
+				points[i - 1].y + (points[i].y - points[i - 1].y) * part));
+			left -= length;
+		}
+	}
+	view->PopState();
+}
+
+
+// Controls get the theme's color; a color an app chose itself is kept.
+rgb_color
+EditorLook::_Fill(const rgb_color& base) const
+{
+	if (base == ui_color(B_CONTROL_BACKGROUND_COLOR)
+		|| base == ui_color(B_PANEL_BACKGROUND_COLOR)) {
+		return fTheme.bg[kControl];
+	}
+	return base;
+}
+
+
+void
+EditorLook::_Round(BView* view, BRect rect, float radius, rgb_color color, float gradient)
+{
+	if (!rect.IsValid())
+		return;
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	radius = std::max(0.0f, std::min(radius, std::min(rect.Width(), rect.Height()) / 2));
+	if (gradient > 0) {
+		BGradientLinear shade;
+		shade.SetStart(rect.LeftTop());
+		shade.SetEnd(rect.LeftBottom());
+		shade.AddColor(Mix(color, kWhite, gradient), 0);
+		shade.AddColor(Mix(color, kBlack, gradient * 0.6f), 255);
+		view->FillRoundRect(rect, radius, radius, shade);
+	} else {
+		view->SetHighColor(color);
+		view->FillRoundRect(rect, radius, radius);
+	}
+	view->PopState();
+}
+
+
+// #pragma mark - buttons and fields
+
+
+// Leaves rect inset exactly as the stock look does, so layouts do not move.
+void
+EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& background, uint32 flags, uint32 borders)
+{
+	float left, top, right, bottom;
+	Stock::GetFrameInsets(B_BUTTON_FRAME, flags, left, top, right, bottom);
+	if (ShouldDraw(view, rect, updateRect)) {
+		view->PushState();
+		view->SetHighColor(background);
+		view->FillRect(rect);
+		view->PopState();
+
+		if ((flags & B_FLAT) == 0 || (flags & (B_HOVER | B_ACTIVATED | B_CLICKED)) != 0) {
+			rgb_color edge = (flags & (B_DEFAULT_BUTTON | B_FOCUSED)) != 0
+				? fTheme.bg[kAccent] : fTheme.bg[kBorder];
+			if ((flags & B_DISABLED) != 0)
+				edge = Mix(edge, background, 0.5f);
+			BRect outline(rect);
+			outline.left += std::max(0.0f, left - 1);
+			outline.top += std::max(0.0f, top - 1);
+			outline.right -= std::max(0.0f, right - 1);
+			outline.bottom -= std::max(0.0f, bottom - 1);
+			_Round(view, outline, borders == B_ALL_BORDERS ? fTheme.radius : 0, edge);
+			if ((flags & B_DEFAULT_BUTTON) != 0) {
+				uint8 glow = 70;
+				if (_Animates(kAnimPulse) && (flags & B_DISABLED) == 0) {
+					float phase = _Loop(view, kMotionPulse, rect, 1600000);
+					if (phase >= 0)
+						glow = (uint8)(30 + 130 * (0.5f - 0.5f * cosf(phase * 2 * M_PI)));
+				}
+				_Round(view, rect, fTheme.radius + 1,
+					(rgb_color){ edge.red, edge.green, edge.blue, glow });
+			}
+		}
+	}
+	rect.left += left;
+	rect.top += top;
+	rect.right -= right;
+	rect.bottom -= bottom;
+}
+
+
+void
+EditorLook::_Face(BView* view, BRect& rect, const BRect& updateRect, const rgb_color& base,
+	uint32 flags, uint32 borders)
+{
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	if ((flags & B_FLAT) != 0 && (flags & (B_HOVER | B_ACTIVATED | B_CLICKED)) == 0)
+		return;
+
+	rgb_color fill = _Fill(base);
+	bool hover = (flags & B_HOVER) != 0;
+	float light = hover ? 1 : 0;
+	if (_Animates(kAnimHover)) {
+		float done = _Change(view, kMotionHover, rect, hover, 160000);
+		light = hover ? done : 1 - done;
+	}
+	if ((flags & (B_ACTIVATED | B_CLICKED)) != 0)
+		fill = Mix(fill, fTheme.fg[kControl], 0.18f);
+	else
+		fill = Mix(fill, fTheme.bg[kAccent], 0.16f * light);
+	if ((flags & B_DISABLED) != 0)
+		fill = Mix(fill, fTheme.bg[kPanel], 0.5f);
+	_Round(view, rect, borders == B_ALL_BORDERS ? fTheme.radius - 1 : 0, fill, fTheme.gradient);
+}
+
+
+void
+EditorLook::DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, const rgb_color& background, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawButtonFrame(view, rect, updateRect, base, background, flags, borders);
+		return;
+	}
+	_Frame(view, rect, updateRect, background, flags, borders);
+}
+
+
+void
+EditorLook::DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect, float radius,
+	const rgb_color& base, const rgb_color& background, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawButtonFrame(view, rect, updateRect, radius, base, background, flags, borders);
+		return;
+	}
+	_Frame(view, rect, updateRect, background, flags, borders);
+}
+
+
+void
+EditorLook::DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect,
+	float leftTopRadius, float rightTopRadius, float leftBottomRadius, float rightBottomRadius,
+	const rgb_color& base, const rgb_color& background, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawButtonFrame(view, rect, updateRect, leftTopRadius, rightTopRadius,
+			leftBottomRadius, rightBottomRadius, base, background, flags, borders);
+		return;
+	}
+	_Frame(view, rect, updateRect, background, flags, borders);
+}
+
+
+void
+EditorLook::DrawButtonBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawButtonBackground(view, rect, updateRect, base, flags, borders, direction);
+		return;
+	}
+	_Face(view, rect, updateRect, base, flags, borders);
+}
+
+
+void
+EditorLook::DrawButtonBackground(BView* view, BRect& rect, const BRect& updateRect,
+	float radius, const rgb_color& base, uint32 flags, uint32 borders, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawButtonBackground(view, rect, updateRect, radius, base, flags, borders,
+			direction);
+		return;
+	}
+	_Face(view, rect, updateRect, base, flags, borders);
+}
+
+
+void
+EditorLook::DrawButtonBackground(BView* view, BRect& rect, const BRect& updateRect,
+	float leftTopRadius, float rightTopRadius, float leftBottomRadius, float rightBottomRadius,
+	const rgb_color& base, uint32 flags, uint32 borders, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawButtonBackground(view, rect, updateRect, leftTopRadius, rightTopRadius,
+			leftBottomRadius, rightBottomRadius, base, flags, borders, direction);
+		return;
+	}
+	_Face(view, rect, updateRect, base, flags, borders);
+}
+
+
+void
+EditorLook::DrawTextControlBorder(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawTextControlBorder(view, rect, updateRect, base, flags, borders);
+		return;
+	}
+	if (ShouldDraw(view, rect, updateRect)) {
+		rgb_color edge = (flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder];
+		if ((flags & B_INVALID) != 0)
+			edge = ui_color(B_FAILURE_COLOR);
+		view->PushState();
+		view->SetHighColor(base);
+		view->StrokeRect(rect);
+		view->SetHighColor(fTheme.bg[kDocument]);
+		view->StrokeRect(rect.InsetByCopy(1, 1));
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetHighColor(edge);
+		float radius = std::min(fTheme.radius, 4.0f);
+		view->StrokeRoundRect(rect, radius, radius);
+		view->PopState();
+	}
+	rect.InsetBy(2, 2);
+}
+
+
+// #pragma mark - pop-up menu fields
+
+
+// The face and, with an indicator, the mark on the right; rect is left as the
+// room for the label.
+void
+EditorLook::_Field(BView* view, BRect& rect, const BRect& updateRect, const rgb_color& base,
+	bool popupIndicator, uint32 flags)
+{
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	// outlined here: the field's inner view covers most of the frame
+	_Round(view, rect, fTheme.radius - 1,
+		(flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder]);
+	BRect face = rect.InsetByCopy(1, 1);
+	_Face(view, face, updateRect, base, flags, B_ALL_BORDERS);
+	if (!popupIndicator)
+		return;
+	// the same widths the stock look uses
+	float width = ComposeSpacing(11);
+	float spacing = width <= 11 ? 1 : roundf(width / 11);
+	BRect mark(rect);
+	mark.left = mark.right - (width - spacing * 2);
+	float inset = std::max(1.0f, floorf(mark.Width() * 0.2f));
+	rgb_color color = fTheme.fg[kControl];
+	if ((flags & B_DISABLED) != 0)
+		color = Mix(color, _Fill(base), 0.5f);
+	_Arrow(view, mark.InsetByCopy(inset, std::max(0.0f, (mark.Height() - mark.Width()) / 2
+		+ inset)), B_DOWN_ARROW, color);
+	rect.right -= width - spacing;
+}
+
+
+void
+EditorLook::DrawMenuFieldFrame(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, const rgb_color& background,
+	uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldFrame(view, rect, updateRect, base, background, flags, borders);
+		return;
+	}
+	_Frame(view, rect, updateRect, background, flags, borders);
+}
+
+
+void
+EditorLook::DrawMenuFieldFrame(BView* view, BRect& rect, const BRect& updateRect,
+	float radius, const rgb_color& base,
+	const rgb_color& background, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldFrame(view, rect, updateRect, radius, base, background, flags, borders);
+		return;
+	}
+	_Frame(view, rect, updateRect, background, flags, borders);
+}
+
+
+void
+EditorLook::DrawMenuFieldFrame(BView* view, BRect& rect, const BRect& updateRect,
+	float leftTopRadius,
+	float rightTopRadius, float leftBottomRadius, float rightBottomRadius,
+	const rgb_color& base, const rgb_color& background, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldFrame(view, rect, updateRect, leftTopRadius, rightTopRadius,
+			leftBottomRadius, rightBottomRadius, base, background, flags, borders);
+		return;
+	}
+	_Frame(view, rect, updateRect, background, flags, borders);
+}
+
+
+void
+EditorLook::DrawMenuFieldBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, bool popupIndicator, uint32 flags)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldBackground(view, rect, updateRect, base, popupIndicator, flags);
+		return;
+	}
+	_Field(view, rect, updateRect, base, popupIndicator, flags);
+}
+
+
+void
+EditorLook::DrawMenuFieldBackground(BView* view, BRect& rect, const BRect& updateRect,
+	float radius, const rgb_color& base,
+	bool popupIndicator, uint32 flags)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldBackground(view, rect, updateRect, radius, base, popupIndicator, flags);
+		return;
+	}
+	_Field(view, rect, updateRect, base, popupIndicator, flags);
+}
+
+
+void
+EditorLook::DrawMenuFieldBackground(BView* view, BRect& rect, const BRect& updateRect,
+	float leftTopRadius,
+	float rightTopRadius, float leftBottomRadius, float rightBottomRadius,
+	const rgb_color& base, bool popupIndicator, uint32 flags)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldBackground(view, rect, updateRect, leftTopRadius, rightTopRadius,
+			leftBottomRadius, rightBottomRadius, base, popupIndicator, flags);
+		return;
+	}
+	_Field(view, rect, updateRect, base, popupIndicator, flags);
+}
+
+
+void
+EditorLook::DrawMenuFieldBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawMenuFieldBackground(view, rect, updateRect, base, flags, borders);
+		return;
+	}
+	_Face(view, rect, updateRect, base, flags, borders);
+}
+
+
+// #pragma mark - check boxes and radio buttons
+
+
+void
+EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags)
+{
+	if (_Off()) {
+		Stock::DrawCheckBox(view, rect, updateRect, base, flags);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+
+	bool on = (flags & (B_ACTIVATED | B_PARTIALLY_ACTIVATED)) != 0;
+	float radius = std::min(fTheme.radius, 4.0f);
+	rgb_color edge = on || (flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder];
+	// the mark colors are for checked ones; unchecked is a plain field
+	rgb_color fill = on ? fTheme.bg[kMark] : fTheme.bg[kDocument];
+	rgb_color mark = fTheme.fg[kMark];
+	if ((flags & B_CLICKED) != 0)
+		fill = Mix(fill, mark, 0.2f);
+	if ((flags & B_DISABLED) != 0) {
+		edge = Mix(edge, fTheme.bg[kPanel], 0.5f);
+		mark = Mix(mark, fill, 0.5f);
+	}
+
+	BRect box = rect.InsetByCopy(1, 1);
+	_Round(view, box, radius, edge);
+	_Round(view, box.InsetByCopy(1, 1), radius - 1, fill);
+	float drawn = 1;
+	if (_Animates(kAnimMarks))
+		drawn = _Change(view, kMotionCheck, rect, on, 200000);
+	if (!on)
+		return;
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetHighColor(mark);
+	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
+		Mark dash = {};
+		ParseMark("3,6 9,6", dash);
+		DrawMark(view, dash, box, drawn);
+	} else if (fTheme.checkStyle == kCheckBlock) {
+		float inset = box.Width() * (0.5f - 0.23f * drawn);
+		view->FillRoundRect(box.InsetByCopy(inset, inset), radius / 2, radius / 2);
+	} else if (fTheme.checkStyle == kCheckCustom) {
+		DrawMark(view, fTheme.checkMark, box, drawn);
+	} else {
+		Mark built = {};
+		ParseMark(fTheme.checkStyle == kCheckTick
+			? "3,6 5,9 9,3" : "3,3 9,9 ; 9,3 3,9", built);
+		DrawMark(view, built, box, drawn);
+	}
+	view->PopState();
+}
+
+
+void
+EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags)
+{
+	if (_Off()) {
+		Stock::DrawRadioButton(view, rect, updateRect, base, flags);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+
+	bool on = (flags & B_ACTIVATED) != 0;
+	rgb_color edge = on || (flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder];
+	// the mark colors are for checked ones; unchecked is a plain field
+	rgb_color fill = on ? fTheme.bg[kMark] : fTheme.bg[kDocument];
+	rgb_color mark = fTheme.fg[kMark];
+	if ((flags & B_CLICKED) != 0)
+		fill = Mix(fill, mark, 0.2f);
+	if ((flags & B_DISABLED) != 0) {
+		edge = Mix(edge, fTheme.bg[kPanel], 0.5f);
+		mark = Mix(mark, fill, 0.5f);
+	}
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	BRect knob = rect.InsetByCopy(1, 1);
+	view->SetHighColor(edge);
+	view->FillEllipse(knob);
+	view->SetHighColor(fill);
+	view->FillEllipse(knob.InsetByCopy(1, 1));
+	float grown = 1;
+	if (_Animates(kAnimMarks))
+		grown = _Change(view, kMotionRadio, rect, on, 180000);
+	if (on) {
+		view->SetHighColor(mark);
+		float inset = knob.Width() * (0.5f - 0.22f * grown);
+		BRect dot = knob.InsetByCopy(inset, inset);
+		if (fTheme.radioStyle == kRadioSquare)
+			view->FillRect(dot);
+		else if (fTheme.radioStyle == kRadioRing) {
+			view->FillEllipse(knob.InsetByCopy(1, 1));
+			view->SetHighColor(fill);
+			view->FillEllipse(dot);
+		} else if (fTheme.radioStyle == kRadioCustom)
+			DrawMark(view, fTheme.radioMark, knob, grown);
+		else
+			view->FillEllipse(dot);
+	}
+	view->PopState();
+}
+
+
+// #pragma mark - menus
+
+
+void
+EditorLook::DrawMenuBarBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawMenuBarBackground(view, rect, updateRect, base, flags, borders);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	_Round(view, rect, 0, fTheme.bg[kMenu], fTheme.gradient);
+	view->PushState();
+	view->SetHighColor(fTheme.bg[kBorder]);
+	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	view->PopState();
+	rect.bottom -= 1;
+}
+
+
+void
+EditorLook::DrawMenuBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders)
+{
+	if (_Off()) {
+		Stock::DrawMenuBackground(view, rect, updateRect, base, flags, borders);
+		return;
+	}
+	if (ShouldDraw(view, rect, updateRect))
+		_Round(view, rect, 0, fTheme.bg[kMenu]);
+}
+
+
+void
+EditorLook::DrawMenuItemBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders)
+{
+	if (_Off() || (flags & B_ACTIVATED) == 0) {
+		Stock::DrawMenuItemBackground(view, rect, updateRect, base, flags, borders);
+		return;
+	}
+	if (ShouldDraw(view, rect, updateRect)) {
+		_Round(view, rect, 0, fTheme.bg[kMenu]);
+		_Round(view, rect.InsetByCopy(2, 0), std::min(fTheme.radius, 6.0f),
+			fTheme.bg[kSelection]);
+	}
+	view->SetLowColor(fTheme.bg[kSelection]);
+	view->SetHighColor(fTheme.fg[kSelection]);
+}
+
+
+// #pragma mark - bars
+
+
+void
+EditorLook::DrawStatusBar(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, const rgb_color& barColor, float progressPosition)
+{
+	if (_Off()) {
+		Stock::DrawStatusBar(view, rect, updateRect, base, barColor, progressPosition);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	float radius = fTheme.radius;
+	_Round(view, rect, radius, fTheme.bg[kBorder]);
+	BRect inner = rect.InsetByCopy(1, 1);
+	_Round(view, inner, radius - 1, fTheme.bg[kScrollBar]);
+	if (progressPosition > inner.left) {
+		inner.right = std::min(progressPosition, inner.right);
+		// an app's own bar color (a warning, a full disk) is kept
+		rgb_color bar = barColor == ui_color(B_STATUS_BAR_COLOR) ? fTheme.bg[kAccent] : barColor;
+		_Round(view, inner, radius - 1, bar, fTheme.gradient);
+
+		// a bar that is not full yet moves
+		if (_Animates(kAnimStripes) && inner.right < rect.right - 2 && inner.Width() > 4) {
+			float phase = _Loop(view, kMotionStripes, rect, 800000);
+			if (phase >= 0) {
+				float step = std::max(12.0f, inner.Height());
+				BRegion clip(inner.InsetByCopy(1, 1));
+				view->PushState();
+				view->ConstrainClippingRegion(&clip);
+				view->SetDrawingMode(B_OP_ALPHA);
+				view->SetHighColor(255, 255, 255, 60);
+				view->SetPenSize(step / 3);
+				for (float x = inner.left - step + phase * step; x < inner.right + step;
+						x += step) {
+					view->StrokeLine(BPoint(x, inner.bottom + 2),
+						BPoint(x + inner.Height(), inner.top - 2));
+				}
+				view->PopState();
+			}
+		}
+	}
+}
+
+
+void
+EditorLook::DrawScrollBarBackground(BView* view, BRect& rect1, BRect& rect2,
+	const BRect& updateRect, const rgb_color& base, uint32 flags, orientation direction)
+{
+	DrawScrollBarBackground(view, rect1, updateRect, base, flags, direction);
+	DrawScrollBarBackground(view, rect2, updateRect, base, flags, direction);
+}
+
+
+void
+EditorLook::DrawScrollBarBackground(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawScrollBarBackground(view, rect, updateRect, base, flags, direction);
+		return;
+	}
+	if (ShouldDraw(view, rect, updateRect))
+		_Round(view, rect, 0, fTheme.bg[kScrollBar]);
+}
+
+
+void
+EditorLook::DrawScrollBarButton(BView* view, BRect rect, const BRect& updateRect,
+	const rgb_color& base, const rgb_color& text, uint32 flags, int32 arrow,
+	orientation direction, bool down)
+{
+	if (_Off()) {
+		Stock::DrawScrollBarButton(view, rect, updateRect, base, text, flags, arrow, direction,
+			down);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	_Round(view, rect, 0, fTheme.bg[kScrollBar]);
+	// hidden arrows keep their place (BScrollBar reserves it) and still work
+	if (!fTheme.scrollArrows)
+		return;
+	if (down)
+		_Round(view, rect.InsetByCopy(1, 1), 3, fTheme.bg[kBorder]);
+	rgb_color color = fTheme.fg[kScrollBar];
+	if ((flags & B_DISABLED) != 0)
+		color = Mix(color, fTheme.bg[kScrollBar], 0.5f);
+	float size = floorf(std::min(rect.Width(), rect.Height()) * 0.28f);
+	_Arrow(view, rect.InsetByCopy(size, size), arrow, color);
+}
+
+
+void
+EditorLook::DrawScrollBarThumb(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, orientation direction, uint32 knobStyle)
+{
+	if (_Off()) {
+		Stock::DrawScrollBarThumb(view, rect, updateRect, base, flags, direction, knobStyle);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	_Round(view, rect, 0, fTheme.bg[kScrollBar]);
+	rgb_color color = fTheme.fg[kScrollBar];
+	if ((flags & B_CLICKED) != 0)
+		color = fTheme.bg[kAccent];
+	else if ((flags & B_HOVER) != 0)
+		color = Mix(color, fTheme.bg[kAccent], 0.4f);
+	if ((flags & B_DISABLED) != 0)
+		color = Mix(color, fTheme.bg[kScrollBar], 0.6f);
+	_Round(view, rect.InsetByCopy(2, 2), fTheme.radius, color);
+}
+
+
+float
+EditorLook::GetScrollBarWidth(orientation direction)
+{
+	if (_Off())
+		return Stock::GetScrollBarWidth(direction);
+	return fTheme.scrollWidth;
+}
+
+
+// #pragma mark - arrows, sliders, tabs
+
+
+void
+EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color)
+{
+	float cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
+	float half = std::min(rect.Width(), rect.Height()) / 2;
+	float depth = half * 0.6f;
+	BPoint a, tip, b;
+	switch (arrow) {
+		case B_LEFT_ARROW:
+			a.Set(cx + depth, cy - half);
+			tip.Set(cx - depth, cy);
+			b.Set(cx + depth, cy + half);
+			break;
+		case B_RIGHT_ARROW:
+			a.Set(cx - depth, cy - half);
+			tip.Set(cx + depth, cy);
+			b.Set(cx - depth, cy + half);
+			break;
+		case B_UP_ARROW:
+			a.Set(cx - half, cy + depth);
+			tip.Set(cx, cy - depth);
+			b.Set(cx + half, cy + depth);
+			break;
+		default:
+			a.Set(cx - half, cy - depth);
+			tip.Set(cx, cy + depth);
+			b.Set(cx + half, cy - depth);
+			break;
+	}
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetHighColor(color);
+	if (fTheme.arrowStyle == kArrowChevron) {
+		view->SetPenSize(2);
+		view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+		view->StrokeLine(a, tip);
+		view->StrokeLine(tip, b);
+	} else
+		view->FillTriangle(a, tip, b);
+	view->PopState();
+}
+
+
+void
+EditorLook::DrawArrowShape(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 arrow, uint32 flags, float tint)
+{
+	// the diagonal arrows (a list latch half way) stay stock
+	if (_Off() || arrow > B_DOWN_ARROW) {
+		Stock::DrawArrowShape(view, rect, updateRect, base, arrow, flags, tint);
+		return;
+	}
+	rgb_color color = tint_color(base, tint);
+	if ((flags & B_DISABLED) != 0)
+		color = Mix(color, base, 0.5f);
+	_Arrow(view, rect.InsetByCopy(rect.Width() * 0.2f, rect.Height() * 0.2f), arrow, color);
+}
+
+
+void
+EditorLook::DrawSliderBar(BView* view, BRect rect, const BRect& updateRect,
+	const rgb_color& base, rgb_color leftFillColor, rgb_color rightFillColor, float sliderScale,
+	uint32 flags, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawSliderBar(view, rect, updateRect, base, leftFillColor, rightFillColor,
+			sliderScale, flags, direction);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	BRect fill(rect);
+	if (direction == B_HORIZONTAL)
+		fill.right = rect.left + rect.Width() * sliderScale;
+	else
+		fill.top = rect.bottom - rect.Height() * sliderScale;
+	_Round(view, rect, 6, fTheme.bg[kBorder]);
+	_Round(view, fill, 6, (flags & B_DISABLED) != 0
+		? Mix(fTheme.bg[kAccent], fTheme.bg[kPanel], 0.5f) : fTheme.bg[kAccent]);
+}
+
+
+void
+EditorLook::DrawSliderBar(BView* view, BRect rect, const BRect& updateRect,
+	const rgb_color& base, rgb_color fillColor, uint32 flags, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawSliderBar(view, rect, updateRect, base, fillColor, flags, direction);
+		return;
+	}
+	if (ShouldDraw(view, rect, updateRect))
+		_Round(view, rect, 6, fTheme.bg[kBorder]);
+}
+
+
+void
+EditorLook::DrawSliderThumb(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, orientation direction)
+{
+	if (_Off()) {
+		Stock::DrawSliderThumb(view, rect, updateRect, base, flags, direction);
+		return;
+	}
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	float radius = std::max(fTheme.radius, 2.0f);
+	rgb_color edge = (flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder];
+	rgb_color fill = fTheme.bg[kControl];
+	if ((flags & B_DISABLED) != 0)
+		fill = Mix(fill, fTheme.bg[kPanel], 0.5f);
+	_Round(view, rect, radius, edge);
+	_Round(view, rect.InsetByCopy(1, 1), radius - 1, fill, fTheme.gradient);
+}
+
+
+void
+EditorLook::_Tab(BView* view, BRect& rect, const BRect& updateRect, bool active, uint32 side)
+{
+	if (!ShouldDraw(view, rect, updateRect))
+		return;
+	_Round(view, rect, 0, fTheme.bg[kPanel]);
+	BRect tab = rect.InsetByCopy(1, 1);
+	_Round(view, tab, std::min(fTheme.radius, 6.0f),
+		active ? fTheme.bg[kControl] : fTheme.bg[kPanel], active ? fTheme.gradient : 0);
+
+	BRect line(tab.left + 4, tab.bottom - 1, tab.right - 4, tab.bottom);
+	if (side == B_BOTTOM_BORDER)
+		line.OffsetTo(line.left, tab.top);
+	else if (side == B_LEFT_BORDER)
+		line.Set(tab.right - 1, tab.top + 4, tab.right, tab.bottom - 4);
+	else if (side == B_RIGHT_BORDER)
+		line.Set(tab.left, tab.top + 4, tab.left + 1, tab.bottom - 4);
+	_Round(view, line, 0, active ? fTheme.bg[kAccent] : fTheme.bg[kBorder]);
+}
+
+
+void
+EditorLook::DrawActiveTab(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders, uint32 side, int32 index,
+	int32 selected, int32 first, int32 last)
+{
+	if (_Off()) {
+		Stock::DrawActiveTab(view, rect, updateRect, base, flags, borders, side, index,
+			selected, first, last);
+		return;
+	}
+	_Tab(view, rect, updateRect, true, side);
+}
+
+
+void
+EditorLook::DrawInactiveTab(BView* view, BRect& rect, const BRect& updateRect,
+	const rgb_color& base, uint32 flags, uint32 borders, uint32 side, int32 index,
+	int32 selected, int32 first, int32 last)
+{
+	if (_Off()) {
+		Stock::DrawInactiveTab(view, rect, updateRect, base, flags, borders, side, index,
+			selected, first, last);
+		return;
+	}
+	_Tab(view, rect, updateRect, false, side);
+}

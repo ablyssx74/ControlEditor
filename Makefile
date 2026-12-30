@@ -1,0 +1,32 @@
+# Haiku and RenkuOS:  make
+# V\OS:               make VOS=/path/to/Vitruvian
+# A build belongs to the OS it was made on: the look subclasses a private class.
+
+OUT ?= out
+CXXFLAGS ?= -O2 -g
+CXXFLAGS += -std=c++17 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-multichar
+
+ifdef VOS
+# V\OS keeps its headers in the source tree
+CXXFLAGS += $(VOS_FLAGS) -I$(VOS)/headers/private/interface
+LOOK_LIBS = -L/system/lib -lbe -lroot
+APP_LIBS = -L/system/lib -lbe -lroot -ltranslation
+else
+CXXFLAGS += -I/boot/system/develop/headers/private/interface
+LOOK_LIBS = -lbe
+APP_LIBS = -lbe -ltranslation
+endif
+
+all: $(OUT)/ControlEditor $(OUT)/ControlEditorLook
+
+$(OUT)/ControlEditor: src/Editor.cpp src/Views.cpp src/Apply.cpp src/MarkWindow.cpp src/EditorLook.cpp src/Motion.cpp src/Theme.cpp src/*.h | $(OUT)
+	$(CXX) $(CXXFLAGS) $(filter %.cpp,$^) -o $@ $(APP_LIBS)
+
+$(OUT)/ControlEditorLook: src/AddOn.cpp src/EditorLook.cpp src/Motion.cpp src/Theme.cpp src/*.h | $(OUT)
+	$(CXX) $(CXXFLAGS) -shared $(filter %.cpp,$^) -o $@ $(LOOK_LIBS)
+
+$(OUT):
+	mkdir -p $(OUT)
+
+clean:
+	rm -rf $(OUT)

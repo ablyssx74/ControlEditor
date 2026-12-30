@@ -1,0 +1,595 @@
+// ControlEditor: make your own control look without touching the system libraries.
+#include <Alert.h>
+#include <Application.h>
+#include <Button.h>
+#include <CheckBox.h>
+#include <ColorControl.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <LayoutBuilder.h>
+#include <ListView.h>
+#include <MenuBar.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <PopUpMenu.h>
+#include <Roster.h>
+#include <ScrollView.h>
+#include <Slider.h>
+#include <StringItem.h>
+#include <StringView.h>
+#include <TextControl.h>
+#include <TranslationUtils.h>
+#include <TranslatorFormats.h>
+#include <TranslatorRoster.h>
+#include <BitmapStream.h>
+#include <File.h>
+#include <Path.h>
+#include <Window.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "Apply.h"
+#include "MarkWindow.h"
+#include "Theme.h"
+#include "Views.h"
+
+static const char* const kSignature = "application/x-vnd.ablyss-ControlEditor";
+
+enum {
+	kMsgRole = 'role', kMsgColor = 'colr', kMsgAlpha = 'alph', kMsgHex = 'hexc',
+	kMsgShape = 'shap', kMsgZoom = 'zoom', kMsgTemplate = 'tmpl', kMsgMockup = 'mock',
+	kMsgSave = 'save', kMsgApply = 'aply', kMsgRevert = 'rvrt', kMsgDrawCheck = 'dchk',
+	kMsgDrawRadio = 'drad', kMsgPlay = 'play'
+};
+
+
+static BString
+AddOnSource()
+{
+	app_info info;
+	BPath path;
+	if (be_app->GetAppInfo(&info) != B_OK || path.SetTo(&info.ref) != B_OK
+		|| path.GetParent(&path) != B_OK || path.Append("ControlEditorLook") != B_OK) {
+		return BString();
+	}
+	return BString(path.Path());
+}
+
+
+// a template by name, or a theme file
+static status_t
+FindTheme(const char* name, Theme& theme)
+{
+	for (int32 i = 0; i < CountTemplates(); i++) {
+		if (strcasecmp(name, TemplateName(i)) == 0) {
+			LoadTemplate(i, theme);
+			return B_OK;
+		}
+	}
+	return LoadTheme(name, theme);
+}
+
+
+class EditorWindow : public BWindow {
+public:
+	EditorWindow()
+		:
+		BWindow(BRect(80, 80, 980, 640), "ControlEditor", B_TITLED_WINDOW,
+			B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE | B_ASYNCHRONOUS_CONTROLS),
+		fEditForeground(false)
+	{
+		LoadTemplate(0, fTheme);
+
+		fTemplates = new BPopUpMenu("Choose");
+		for (int32 i = 0; i < CountTemplates(); i++) {
+			BMessage* message = new BMessage(kMsgTemplate);
+			message->AddInt32("index", i);
+			BMenuItem* item = new BMenuItem(TemplateName(i), message);
+			item->SetMarked(i == 0);
+			fTemplates->AddItem(item);
+		}
+		fMockups = new BPopUpMenu("Choose");
+		_ListMockups();
+
+		fRoles = new BListView("roles");
+		fRoles->SetSelectionMessage(new BMessage(kMsgRole));
+		for (int i = 0; i < kRoleCount; i++)
+			fRoles->AddItem(new BStringItem(kRoleNames[i]));
+		BScrollView* roleScroll = new BScrollView("roleScroll", fRoles, 0, false, true);
+		roleScroll->SetExplicitMinSize(BSize(130,
+			kRoleCount * (be_plain_font->Size() + 9)));
+
+		fBackground = new ColorWell("background", 0);
+		fForeground = new ColorWell("foreground", 1);
+		fBackground->SetSelected(true);
+		fPicker = new BColorControl(B_ORIGIN, B_CELLS_32x8, 6, "picker",
+			new BMessage(kMsgColor));
+		fAlpha = _Slider("alpha", "Opacity", kMsgAlpha, 0, 255);
+		fHex = new BTextControl("hex", "Hex:", "", new BMessage(kMsgHex));
+
+		fName = new BTextControl("name", "Name:", "", NULL);
+		fRadius = _Slider("radius", "Roundness", kMsgShape, 0, 12);
+		fGradient = _Slider("gradient", "Gradient", kMsgShape, 0, 40);
+		fScrollWidth = _Slider("width", "Scroll bar width", kMsgShape, 8, 24);
+		const char* const checks[] = { "Tick", "Cross", "Block", "Your own" };
+		const char* const radios[] = { "Dot", "Square", "Ring", "Your own" };
+		const char* const arrows[] = { "Triangle", "Chevron" };
+		fCheck = _Choice(checks, 4);
+		fRadio = _Choice(radios, 4);
+		const char* const animations[] = { "Animations", "Marks draw in",
+			"Buttons fade on hover", "Default button pulses", "Progress bars move" };
+		for (int i = 0; i < 5; i++) {
+			BString name("animation");
+			name << i;
+			fAnimations[i] = new BCheckBox(name.String(), animations[i],
+				new BMessage(kMsgShape));
+		}
+		fArrow = _Choice(arrows, 2);
+		fScrollArrows = new BCheckBox("arrows", "Show scroll bar arrows",
+			new BMessage(kMsgShape));
+
+		fPreview = new PreviewView();
+		BScrollView* previewScroll = new BScrollView("previewScroll", fPreview, 0, true, true);
+		BPopUpMenu* zoom = new BPopUpMenu("zoom");
+		for (int i = 1; i <= 4; i++) {
+			BString label;
+			label << i * 100 << "%";
+			BMessage* message = new BMessage(kMsgZoom);
+			message->AddInt32("zoom", i);
+			BMenuItem* item = new BMenuItem(label.String(), message);
+			item->SetMarked(i == 1);
+			zoom->AddItem(item);
+		}
+
+		fStatus = new BStringView("status", "Nothing is changed until you press Apply.");
+		fStatus->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		fStatus->SetTruncation(B_TRUNCATE_END);
+
+		BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
+			.SetInsets(B_USE_WINDOW_INSETS)
+			.AddGroup(B_HORIZONTAL)
+				.Add(new BMenuField("Template:", fTemplates))
+				.Add(new BMenuField("Mockup:", fMockups))
+				.AddGlue()
+				.Add(fName)
+				.Add(new BButton("Save mockup", new BMessage(kMsgSave)))
+			.End()
+			.AddGroup(B_HORIZONTAL)
+				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0)
+					.Add(roleScroll)
+					.AddGrid(B_USE_SMALL_SPACING, 0)
+						.Add(new BStringView(NULL, "Background"), 0, 0)
+						.Add(new BStringView(NULL, "Foreground"), 1, 0)
+						.Add(fBackground, 0, 1)
+						.Add(fForeground, 1, 1)
+					.End()
+					.Add(fPicker)
+					.Add(fAlpha)
+					.AddGroup(B_HORIZONTAL)
+						.Add(fHex)
+						.Add(new EyeDropper())
+					.End()
+				.End()
+				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0)
+					.Add(fRadius)
+					.Add(fGradient)
+					.Add(fScrollWidth)
+					.Add(new BMenuField("Check mark:", fCheck))
+					.Add(new BButton("Draw check mark" B_UTF8_ELLIPSIS,
+						new BMessage(kMsgDrawCheck)))
+					.Add(new BMenuField("Radio mark:", fRadio))
+					.Add(new BButton("Draw radio mark" B_UTF8_ELLIPSIS,
+						new BMessage(kMsgDrawRadio)))
+					.Add(new BMenuField("Arrows:", fArrow))
+					.Add(fScrollArrows)
+					.AddStrut(B_USE_SMALL_SPACING)
+					.Add(fAnimations[0])
+					.AddGroup(B_VERTICAL, 0, 0)
+						.SetInsets(B_USE_DEFAULT_SPACING, 0, 0, 0)
+						.Add(fAnimations[1])
+						.Add(fAnimations[2])
+						.Add(fAnimations[3])
+						.Add(fAnimations[4])
+					.End()
+					.AddGlue()
+				.End()
+				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 1)
+					.AddGroup(B_HORIZONTAL)
+						.Add(new BMenuField("Zoom:", zoom))
+						.Add(new BButton("Play animations", new BMessage(kMsgPlay)))
+						.AddGlue()
+					.End()
+					.Add(previewScroll)
+				.End()
+			.End()
+			.AddGroup(B_HORIZONTAL)
+				.Add(fStatus)
+				.Add(new BButton("Revert", new BMessage(kMsgRevert)))
+				.Add(new BButton("Apply to system", new BMessage(kMsgApply)))
+			.End();
+
+		fRoles->Select(0);
+		_Show();
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		switch (message->what) {
+			case kMsgRole:
+				_ShowColor();
+				break;
+			case kMsgWellClicked:
+				fEditForeground = message->GetInt32("index", 0) == 1;
+				fBackground->SetSelected(!fEditForeground);
+				fForeground->SetSelected(fEditForeground);
+				_ShowColor();
+				break;
+			case kMsgColor:
+			{
+				rgb_color color = fPicker->ValueAsColor();
+				color.alpha = fAlpha->Value();
+				_SetColor(color);
+				break;
+			}
+			case kMsgAlpha:
+			{
+				rgb_color color = _Color();
+				color.alpha = fAlpha->Value();
+				_SetColor(color);
+				break;
+			}
+			case kMsgPicked:
+			{
+				const void* data;
+				ssize_t size;
+				if (message->FindData("color", B_RGB_COLOR_TYPE, &data, &size) == B_OK) {
+					rgb_color color = *(const rgb_color*)data;
+					color.alpha = fAlpha->Value();
+					_SetColor(color);
+				}
+				break;
+			}
+			case kMsgHex:
+			{
+				unsigned r, g, b, a = fAlpha->Value();
+				const char* text = fHex->Text();
+				if (*text == '#')
+					text++;
+				if (sscanf(text, "%2x%2x%2x%2x", &r, &g, &b, &a) >= 3) {
+					rgb_color color = make_color(r, g, b, a);
+					_SetColor(color);
+				} else
+					_ShowColor();
+				break;
+			}
+			case kMsgShape:
+				fTheme.radius = fRadius->Value();
+				fTheme.gradient = fGradient->Value() / 100.0f;
+				fTheme.scrollWidth = fScrollWidth->Value();
+				fTheme.checkStyle = fCheck->FindMarkedIndex();
+				fTheme.radioStyle = fRadio->FindMarkedIndex();
+				fTheme.arrowStyle = fArrow->FindMarkedIndex();
+				fTheme.scrollArrows = fScrollArrows->Value() == B_CONTROL_ON;
+				fTheme.animations = 0;
+				for (int i = 0; i < 5; i++) {
+					if (fAnimations[i]->Value() == B_CONTROL_ON)
+						fTheme.animations |= 1 << i;
+				}
+				_EnableAnimations();
+				fPreview->Update(fTheme);
+				break;
+			case kMsgDrawCheck:
+			case kMsgDrawRadio:
+				_Draw(message->what == kMsgDrawRadio);
+				break;
+			case kMsgMarkChanged:
+			{
+				const void* data;
+				ssize_t size;
+				if (message->FindData("mark", B_RAW_TYPE, &data, &size) != B_OK
+					|| size != sizeof(Mark)) {
+					break;
+				}
+				bool radio = message->GetBool("radio", false);
+				(radio ? fTheme.radioMark : fTheme.checkMark) = *(const Mark*)data;
+				(radio ? fTheme.radioStyle : fTheme.checkStyle)
+					= radio ? (int32)kRadioCustom : (int32)kCheckCustom;
+				(radio ? fRadio : fCheck)->ItemAt(3)->SetMarked(true);
+				fPreview->Update(fTheme);
+				break;
+			}
+			case kMsgPlay:
+				if ((fTheme.animations & kAnimate) == 0)
+					fStatus->SetText("Animations are switched off in this theme.");
+				else
+					fPreview->Play();
+				break;
+			case kMsgZoom:
+				fPreview->SetZoom(message->GetInt32("zoom", 1));
+				break;
+			case kMsgTemplate:
+				_CloseMarkWindow();
+				LoadTemplate(message->GetInt32("index", 0), fTheme);
+				_Show();
+				break;
+			case kMsgMockup:
+			{
+				_CloseMarkWindow();
+				const char* path;
+				if (message->FindString("path", &path) == B_OK
+					&& LoadTheme(path, fTheme) == B_OK) {
+					_Show();
+				} else
+					fStatus->SetText("That mockup could not be read.");
+				break;
+			}
+			case kMsgSave:
+				_Save();
+				break;
+			case kMsgApply:
+				_Apply();
+				break;
+			case kMsgRevert:
+			{
+				BString error;
+				fStatus->SetText(RevertTheme(error) == B_OK
+					? "Reverted to what you had before." : error.String());
+				break;
+			}
+			default:
+				BWindow::MessageReceived(message);
+		}
+	}
+
+private:
+	void _EnableAnimations()
+	{
+		for (int i = 1; i < 5; i++)
+			fAnimations[i]->SetEnabled((fTheme.animations & kAnimate) != 0);
+	}
+
+	void _CloseMarkWindow()
+	{
+		fMarkWindow.SendMessage(B_QUIT_REQUESTED);
+		fMarkWindow = BMessenger();
+	}
+
+	void _Draw(bool radio)
+	{
+		_CloseMarkWindow();
+		BWindow* window = new MarkWindow(radio ? fTheme.radioMark : fTheme.checkMark, radio,
+			BMessenger(this), Frame());
+		fMarkWindow = BMessenger(window);
+		window->Show();
+	}
+
+	BSlider* _Slider(const char* name, const char* label, uint32 what, int32 low, int32 high)
+	{
+		BSlider* slider = new BSlider(name, label, new BMessage(what), low, high,
+			B_HORIZONTAL);
+		slider->SetModificationMessage(new BMessage(what));
+		slider->SetExplicitMinSize(BSize(150, B_SIZE_UNSET));
+		return slider;
+	}
+
+	BPopUpMenu* _Choice(const char* const* labels, int32 count)
+	{
+		BPopUpMenu* menu = new BPopUpMenu("choice");
+		for (int32 i = 0; i < count; i++)
+			menu->AddItem(new BMenuItem(labels[i], new BMessage(kMsgShape)));
+		return menu;
+	}
+
+	int32 _Role() const
+	{
+		int32 role = fRoles->CurrentSelection();
+		return role < 0 ? 0 : role;
+	}
+
+	rgb_color _Color() const
+	{
+		return fEditForeground ? fTheme.fg[_Role()] : fTheme.bg[_Role()];
+	}
+
+	void _SetColor(rgb_color color)
+	{
+		(fEditForeground ? fTheme.fg : fTheme.bg)[_Role()] = color;
+		_ShowColor();
+		fPreview->Update(fTheme);
+	}
+
+	void _ShowColor()
+	{
+		rgb_color color = _Color();
+		fBackground->SetColor(fTheme.bg[_Role()]);
+		fForeground->SetColor(fTheme.fg[_Role()]);
+		fPicker->SetValue(color);
+		fAlpha->SetValue(color.alpha);
+		BString hex;
+		hex.SetToFormat("#%02x%02x%02x%02x", color.red, color.green, color.blue, color.alpha);
+		fHex->SetText(hex.String());
+	}
+
+	void _Show()
+	{
+		fName->SetText(fTheme.name);
+		fRadius->SetValue((int32)fTheme.radius);
+		fGradient->SetValue((int32)(fTheme.gradient * 100 + 0.5f));
+		fScrollWidth->SetValue((int32)fTheme.scrollWidth);
+		fCheck->ItemAt(fTheme.checkStyle)->SetMarked(true);
+		fRadio->ItemAt(fTheme.radioStyle)->SetMarked(true);
+		fArrow->ItemAt(fTheme.arrowStyle)->SetMarked(true);
+		fScrollArrows->SetValue(fTheme.scrollArrows ? B_CONTROL_ON : B_CONTROL_OFF);
+		for (int i = 0; i < 5; i++) {
+			fAnimations[i]->SetValue((fTheme.animations & (1 << i)) != 0
+				? B_CONTROL_ON : B_CONTROL_OFF);
+		}
+		_EnableAnimations();
+		_ShowColor();
+		fPreview->Update(fTheme);
+	}
+
+	void _ListMockups()
+	{
+		while (fMockups->CountItems() > 0)
+			delete fMockups->RemoveItem((int32)0);
+		BDirectory directory(SettingsPath("mockups").String());
+		BEntry entry;
+		while (directory.GetNextEntry(&entry) == B_OK) {
+			BPath path;
+			if (entry.GetPath(&path) != B_OK)
+				continue;
+			BString name(path.Leaf());
+			if (!name.EndsWith(".theme"))
+				continue;
+			name.Truncate(name.Length() - 6);
+			BMessage* message = new BMessage(kMsgMockup);
+			message->AddString("path", path.Path());
+			fMockups->AddItem(new BMenuItem(name.String(), message));
+		}
+		fMockups->SetTargetForItems(this);
+	}
+
+	void _Save()
+	{
+		BString name(fName->Text());
+		name.Trim();
+		name.ReplaceAll("/", "-");
+		if (name.IsEmpty() || name.StartsWith(".")) {
+			fStatus->SetText("Give the mockup a name first.");
+			return;
+		}
+		strlcpy(fTheme.name, name.String(), sizeof(fTheme.name));
+		BString folder = SettingsPath("mockups");
+		create_directory(folder.String(), 0755);
+		BString path(folder);
+		path << "/" << name << ".theme";
+		if (BEntry(path.String()).Exists()) {
+			BAlert* alert = new BAlert("replace", "Replace the mockup with that name?",
+				"Cancel", "Replace");
+			alert->SetShortcut(0, B_ESCAPE);
+			if (alert->Go() != 1)
+				return;
+		}
+		BString text;
+		if (SaveTheme(path.String(), fTheme) == B_OK)
+			text.SetToFormat("Saved mockup \"%s\".", name.String());
+		else
+			text = "The mockup could not be saved.";
+		fStatus->SetText(text.String());
+		_ListMockups();
+		fPreview->Update(fTheme);
+	}
+
+	void _Apply()
+	{
+		BAlert* alert = new BAlert("apply",
+			"Apply this look to the whole system?\n\n"
+			"Colors change now. Controls change in programs you start from now on\n"
+			"(RenkuOS also switches the ones already running).\n"
+			"Revert puts back what you had. From a Terminal: ControlEditor --revert",
+			"Cancel", "Apply");
+		alert->SetShortcut(0, B_ESCAPE);
+		if (alert->Go() != 1)
+			return;
+		BString error;
+		fStatus->SetText(ApplyTheme(fTheme, AddOnSource().String(), error) == B_OK
+			? "Applied. Newly started programs use the new controls." : error.String());
+	}
+
+	Theme			fTheme;
+	bool			fEditForeground;
+	BPopUpMenu*		fTemplates;
+	BPopUpMenu*		fMockups;
+	BListView*		fRoles;
+	ColorWell*		fBackground;
+	ColorWell*		fForeground;
+	BColorControl*	fPicker;
+	BSlider*		fAlpha;
+	BTextControl*	fHex;
+	BTextControl*	fName;
+	BSlider*		fRadius;
+	BSlider*		fGradient;
+	BSlider*		fScrollWidth;
+	BPopUpMenu*		fCheck;
+	BPopUpMenu*		fRadio;
+	BPopUpMenu*		fArrow;
+	BCheckBox*		fScrollArrows;
+	BCheckBox*		fAnimations[5];
+	BMessenger		fMarkWindow;
+	PreviewView*	fPreview;
+	BStringView*	fStatus;
+};
+
+
+class EditorApp : public BApplication {
+public:
+	EditorApp() : BApplication(kSignature) {}
+
+	virtual void ReadyToRun()
+	{
+		(new EditorWindow())->Show();
+	}
+};
+
+
+// the preview of a theme as a PNG, for mockups to share and for testing
+static int
+Render(const char* name, const char* output)
+{
+	Theme theme;
+	if (FindTheme(name, theme) != B_OK) {
+		fprintf(stderr, "no such theme: %s\n", name);
+		return 1;
+	}
+	PreviewView preview;
+	preview.Update(theme);
+	BBitmapStream stream(preview.Bitmap());
+	BFile file(output, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status_t status = file.InitCheck();
+	if (status == B_OK) {
+		status = BTranslatorRoster::Default()->Translate(&stream, NULL, NULL, &file,
+			B_PNG_FORMAT);
+	}
+	BBitmap* bitmap = NULL;
+	stream.DetachBitmap(&bitmap);
+	if (status != B_OK)
+		fprintf(stderr, "%s: %s\n", output, strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc > 1) {
+		// command line use, also the way back if the desktop is hard to use
+		BApplication app("application/x-vnd.ablyss-ControlEditor-cli");
+		BString error;
+		if (strcmp(argv[1], "--revert") == 0) {
+			if (RevertTheme(error) == B_OK)
+				return 0;
+		} else if (strcmp(argv[1], "--apply") == 0 && argc == 3) {
+			Theme theme;
+			BString addOn(argv[0]);
+			int32 slash = addOn.FindLast('/');
+			addOn.Truncate(slash < 0 ? 0 : slash + 1);
+			addOn << "ControlEditorLook";
+			if (FindTheme(argv[2], theme) != B_OK)
+				error = "no such theme";
+			else if (ApplyTheme(theme, addOn.String(), error) == B_OK)
+				return 0;
+		} else if (strcmp(argv[1], "--render") == 0 && argc == 4) {
+			return Render(argv[2], argv[3]);
+		} else {
+			error = "usage: ControlEditor [--apply theme | --revert | --render theme out.png]";
+		}
+		fprintf(stderr, "%s\n", error.String());
+		return 1;
+	}
+	EditorApp app;
+	app.Run();
+	return 0;
+}

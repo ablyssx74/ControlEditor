@@ -1,0 +1,41 @@
+# ControlEditor (prototype)
+
+Make your own control look for Haiku, RenkuOS and V\OS without touching core system libraries.
+
+## Build
+One build per OS, made on that OS (the look subclasses the private `HaikuControlLook`).
+
+    make                                   # Haiku, RenkuOS
+    make VOS=/path/to/headers-parent VOS_FLAGS="$(pkg-config --cflags vos, without /private)"   # V\OS
+
+For V\OS, `VOS` is a folder that holds `headers/private` from the Vitruvian source tree.
+
+`out/ControlEditor` is the editor; `out/ControlEditorLook` is the add-on and must stay beside it.
+
+## Command line
+    ControlEditor --apply "Slate Panel"    # a template name or a theme file
+    ControlEditor --revert                 # put back what was there before the first apply
+    ControlEditor --render "Quiet Paper" preview.png
+
+## What Apply changes
+- copies the add-on to `~/config/non-packaged/add-ons/control_look/` (V\OS: `~/config/add-ons/control_look/`)
+- writes `~/config/settings/ControlEditor/active.theme` and `snapshot` (the earlier control look and colors)
+- sets the system UI colors and the control look
+
+If the desktop is unusable: create `~/config/settings/ControlEditor/off` or delete the add-on file.
+
+## State (2026-12-30)
+Builds on Haiku hrev60531, RenkuOS 4859 and V\OS. Apply and revert tested on all three (V\OS in a test VM).
+RenkuOS switches the look in running programs too (Tracker and Deskbar included); Haiku and V\OS only in
+programs started afterwards. The add-on stays mapped in such programs after revert, unused.
+Animations and drawn marks tested applied on all three (V\OS in a test VM). Not yet: fonts, decorators, icons, wallpaper, packaging.
+
+## Animations and your own marks
+- Per theme (`animations` bits): marks draw in, buttons fade on hover, default button pulses, progress
+  bars move. Templates turn on the first two; Blank Slate none. "Play animations" shows them in the preview.
+- They redraw by counted BMessageRunner messages (`src/Motion.cpp`), so they stop by themselves. Pulse and
+  stripes only move in the active window. Measured in a V\OS VM without GPU acceleration, both running:
+  program about 0.6% of a CPU, app_server about 2% above idle; minimized: nothing.
+  On Haiku hrev60531: program about 1.2%, app_server about 2% above the minimized figure. Not measured on RenkuOS.
+- "Draw check/radio mark" opens a 12x12 grid: up to 32 points, as lines or filled shapes (`check.mark`,
+  `radio.mark` in the theme file). Menu check marks stay stock.
