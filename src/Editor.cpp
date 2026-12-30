@@ -1,5 +1,6 @@
 // ControlEditor: make your own control look without touching the system libraries.
 #include <Alert.h>
+#include <image.h>
 #include <Application.h>
 #include <Button.h>
 #include <CheckBox.h>
@@ -48,13 +49,17 @@ enum {
 static BString
 AddOnSource()
 {
-	app_info info;
-	BPath path;
-	if (be_app->GetAppInfo(&info) != B_OK || path.SetTo(&info.ref) != B_OK
-		|| path.GetParent(&path) != B_OK || path.Append("ControlEditorLook") != B_OK) {
-		return BString();
+	int32 cookie = 0;
+	image_info info;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
+		if (info.type != B_APP_IMAGE)
+			continue;
+		BPath path(info.name);
+		if (path.GetParent(&path) != B_OK || path.Append("ControlEditorLook") != B_OK)
+			break;
+		return BString(path.Path());
 	}
-	return BString(path.Path());
+	return BString();
 }
 
 
@@ -550,7 +555,7 @@ Render(const char* name, const char* output)
 	// drawing leaves behind (on Haiku) would be holes in the picture
 	BBitmap* picture = preview.Bitmap();
 	uint8* bits = (uint8*)picture->Bits();
-	for (int32 i = 3; i < picture->BitsLength(); i += 4)
+	for (int32 i = 3; i < (int32)picture->BitsLength(); i += 4)
 		bits[i] = 255;
 	BBitmapStream stream(picture);
 	BFile file(output, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
@@ -579,10 +584,8 @@ main(int argc, char** argv)
 				return 0;
 		} else if (strcmp(argv[1], "--apply") == 0 && argc == 3) {
 			Theme theme;
-			BString addOn(argv[0]);
-			int32 slash = addOn.FindLast('/');
-			addOn.Truncate(slash < 0 ? 0 : slash + 1);
-			addOn << "ControlEditorLook";
+			// next to the program itself, however it was started
+			BString addOn = AddOnSource();
 			if (FindTheme(argv[2], theme) != B_OK)
 				error = "no such theme";
 			else if (ApplyTheme(theme, addOn.String(), error) == B_OK)

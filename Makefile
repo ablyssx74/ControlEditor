@@ -28,5 +28,12 @@ $(OUT)/ControlEditorLook: src/AddOn.cpp src/EditorLook.cpp src/Motion.cpp src/Th
 $(OUT):
 	mkdir -p $(OUT)
 
+# a package of what is in $(OUT): hpkg on Haiku and RenkuOS, deb on V\OS
+hpkg: all
+	sh packaging/make-hpkg.sh $(OUT)
+
+deb: all
+	sh packaging/make-deb.sh $(OUT)
+
 clean:
 	rm -rf $(OUT)

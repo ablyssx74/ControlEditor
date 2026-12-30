@@ -12,6 +12,16 @@ For V\OS, `VOS` is a folder that holds `headers/private` from the Vitruvian sour
 
 `out/ControlEditor` is the editor; `out/ControlEditorLook` is the add-on and must stay beside it.
 
+## Packages
+    make hpkg      # Haiku, RenkuOS: out/controleditor-<version>-<arch>.hpkg
+    make deb       # V\OS (with the same VOS= settings as above): out/controleditor_<version>_amd64.deb
+
+The version is in `VERSION`. A package only fits the system it was built on. The hpkg asks for that
+`haiku` revision or newer, so the Haiku one does not install on an older system; do not put the
+RenkuOS one on Haiku or the other way round. Install: copy the hpkg to `~/config/packages`, or
+`sudo vos-bundle install ./controleditor_*.deb` on V\OS. Press Revert before uninstalling: the
+applied add-on is a copy in your settings and stays otherwise.
+
 ## Command line
     ControlEditor --apply "Slate Panel"    # a template name or a theme file
     ControlEditor --revert                 # put back what was there before the first apply
@@ -39,3 +49,6 @@ Animations and drawn marks tested applied on all three (V\OS in a test VM). Not 
   On Haiku hrev60531: program about 1.2%, app_server about 2% above the minimized figure. Not measured on RenkuOS.
 - "Draw check/radio mark" opens a 12x12 grid: up to 32 points, as lines or filled shapes (`check.mark`,
   `radio.mark` in the theme file). Menu check marks stay stock.
+
+## License
+MIT, see `LICENSE`.
