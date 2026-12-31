@@ -6,7 +6,8 @@ Start from a template, see it in the preview, save it as a mockup and apply it w
 
 ## Install
 Use the Ablyss Package Manager, or take the package for your system from the releases:
-`controleditor-*.hpkg` for Haiku (64 bit), `controleditor_renku-*.hpkg` for RenkuOS,
+`controleditor-*-x86_64.hpkg` for 64 bit Haiku, `controleditor-*-x86_gcc2.hpkg` for 32 bit Haiku,
+`controleditor_renku-*.hpkg` for RenkuOS,
 `controleditor_*.deb` for V\OS. Press Revert in ControlEditor before uninstalling it.
 
 ## Build
@@ -46,7 +47,8 @@ Builds on Haiku hrev60531, RenkuOS 4859 and V\OS. Apply and revert tested on all
 RenkuOS switches the look in running programs too (Tracker and Deskbar included); Haiku and V\OS only in
 programs started afterwards. The add-on stays mapped in such programs after revert, unused.
 The button and scroll bar styles, drawings and colors of 0.1.5 are tested in a V\OS VM only; on Haiku
-and RenkuOS they are built, not yet tried. Not covered: fonts, window decorators, icons, wallpaper.
+and RenkuOS they are built, not yet tried. The 32 bit (gcc2) build is tested on a real 32 bit Haiku PC;
+programs built with the newer compiler there (x86) are not covered by it. Not covered: fonts, window decorators, icons, wallpaper.
 
 ## Animations and your own marks
 - Per theme (`animations` bits): marks draw in, buttons fade on hover, default button pulses, progress

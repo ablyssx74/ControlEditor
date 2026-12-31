@@ -3,6 +3,7 @@
 #ifndef CE_THEME_H
 #define CE_THEME_H
 
+#include <string.h>
 #include <GraphicsDefs.h>
 #include <String.h>
 #include <SupportDefs.h>
@@ -54,6 +55,15 @@ struct Mark {
 		count++;
 	}
 };
+
+// (gcc 2.95 knows no Mark{})
+inline Mark
+EmptyMark()
+{
+	Mark mark;
+	memset(&mark, 0, sizeof(mark));
+	return mark;
+}
 
 struct Theme {
 	char		name[64];

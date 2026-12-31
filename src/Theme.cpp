@@ -81,7 +81,7 @@ void
 LoadTemplate(int32 index, Theme& theme)
 {
 	const Template& t = kTemplates[index];
-	theme = Theme{};
+	memset(&theme, 0, sizeof(theme));
 	strlcpy(theme.name, t.name, sizeof(theme.name));
 	for (int i = 0; i < kRoleCount; i++) {
 		theme.bg[i] = Hex(t.colors[i][0]);
@@ -102,13 +102,13 @@ LoadTemplate(int32 index, Theme& theme)
 	ParseMark("6,3 9,6 6,9 3,6", theme.radioMark);
 	theme.radioMark.filled = 1;
 	ParseMark("2,8 6,3 10,8", theme.arrowMark);
-	theme.scrollMark = Mark{};
+	theme.scrollMark = EmptyMark();
 	theme.buttonStyle = kBodyFlat;
 	theme.scrollStyle = kBodyFlat;
 	theme.thumbFill = 0.7f;
 	memset(theme.shade, 0, sizeof(theme.shade));
-	theme.cornerMark = Mark{};
-	theme.gripMark = Mark{};
+	theme.cornerMark = EmptyMark();
+	theme.gripMark = EmptyMark();
 	theme.gripColor.set_to(0, 0, 0, 0);
 }
 
@@ -117,7 +117,7 @@ void
 ParseMark(const char* text, Mark& mark)
 {
 	int32 filled = mark.filled;
-	mark = Mark{};
+	mark = EmptyMark();
 	mark.filled = filled;
 	bool newLine = true;
 	while (*text != '\0') {

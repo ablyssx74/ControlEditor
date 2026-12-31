@@ -688,7 +688,7 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetHighColor(mark);
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
-		Mark dash = {};
+		Mark dash = EmptyMark();
 		ParseMark("3,6 9,6", dash);
 		_Mark(view, dash, box, drawn, mark);
 	} else if (fTheme.checkStyle == kCheckBlock) {
@@ -697,7 +697,7 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	} else if (custom) {
 		_Mark(view, fTheme.checkMark, box, drawn, mark);
 	} else {
-		Mark built = {};
+		Mark built = EmptyMark();
 		ParseMark(fTheme.checkStyle == kCheckTick
 			? "3,6 5,9 9,3" : "3,3 9,9 ; 9,3 3,9", built);
 		_Mark(view, built, box, drawn, mark);

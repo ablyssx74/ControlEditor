@@ -25,7 +25,7 @@ public:
 	ShadeCanvas(int8* shade)
 		:
 		BView("shade", B_WILL_DRAW),
-		fShade(shade)
+		fShade(shade), fPainting(false)
 	{
 		BSize size((2 * kShadeSteps + 1) * kCell, kShadeRows * kCell);
 		SetExplicitMinSize(size);
@@ -88,7 +88,7 @@ private:
 	}
 
 	int8*	fShade;
-	bool	fPainting = false;
+	bool	fPainting;
 };
 
 

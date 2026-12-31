@@ -6,7 +6,11 @@ OUT ?= out
 CXXFLAGS ?= -O2 -g
 # the About window shows it
 CXXFLAGS += -DAPP_VERSION=\"v$(shell cat VERSION)\"
-CXXFLAGS += -std=c++17 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-multichar
+CXXFLAGS += -fPIC -Wall -Wno-multichar
+# 32 bit Haiku builds most programs with gcc 2.95, which knows neither of these
+ifneq ($(shell $(CXX) -dumpversion | cut -c1-2),2.)
+CXXFLAGS += -std=c++17 -Wextra -Wno-unused-parameter
+endif
 
 ifdef VOS
 # V\OS keeps its headers in the source tree
