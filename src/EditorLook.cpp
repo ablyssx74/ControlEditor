@@ -1,5 +1,6 @@
 #include "EditorLook.h"
 
+#include <MenuField.h>
 #include <Autolock.h>
 #include <GradientLinear.h>
 #include <Region.h>
@@ -528,6 +529,15 @@ EditorLook::_Field(BView* view, BRect& rect, const BRect& updateRect, const rgb_
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
+	// A BMenuField draws this in an inner view of its own. What the round corners
+	// leave of it is filled like the window around the field, not left square.
+	BMenuField* field = dynamic_cast<BMenuField*>(view->Parent());
+	if (field != NULL) {
+		view->PushState();
+		view->SetHighColor(field->LowColor());
+		view->FillRect(rect);
+		view->PopState();
+	}
 	// outlined here: the field's inner view covers most of the frame
 	_Body(view, rect, fTheme.buttonStyle == kBodyPill ? rect.Height() / 2 : fTheme.radius - 1,
 		(flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder], 0, kBodyFlat, true);
@@ -540,6 +550,9 @@ EditorLook::_Field(BView* view, BRect& rect, const BRect& updateRect, const rgb_
 	float spacing = width <= 11 ? 1 : roundf(width / 11);
 	BRect mark(rect);
 	mark.left = mark.right - (width - spacing * 2);
+	// clear of the round end
+	mark.OffsetBy(-floorf((fTheme.buttonStyle == kBodyPill ? rect.Height() / 2 : fTheme.radius)
+		* 0.3f), 0);
 	float inset = std::max(1.0f, floorf(mark.Width() * 0.2f));
 	rgb_color color = fTheme.arrowColor.alpha > 0 ? fTheme.arrowColor : fTheme.fg[kControl];
 	if ((flags & B_DISABLED) != 0)
