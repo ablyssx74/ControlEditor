@@ -101,6 +101,8 @@ LoadTemplate(int32 index, Theme& theme)
 	ParseMark("3,6 5,9 9,3", theme.checkMark);
 	ParseMark("6,3 9,6 6,9 3,6", theme.radioMark);
 	theme.radioMark.filled = 1;
+	ParseMark("2,8 6,3 10,8", theme.arrowMark);
+	theme.scrollMark = Mark{};
 }
 
 
@@ -196,6 +198,14 @@ LoadTheme(const char* path, Theme& theme)
 			ParseMark(value, result.checkMark);
 		else if (strcmp(line, "radio.mark") == 0)
 			ParseMark(value, result.radioMark);
+		else if (strcmp(line, "arrow.mark") == 0)
+			ParseMark(value, result.arrowMark);
+		else if (strcmp(line, "arrow.filled") == 0)
+			result.arrowMark.filled = atoi(value) != 0;
+		else if (strcmp(line, "scroll.mark") == 0)
+			ParseMark(value, result.scrollMark);
+		else if (strcmp(line, "scroll.filled") == 0)
+			result.scrollMark.filled = atoi(value) != 0;
 		else if (strcmp(line, "check.filled") == 0)
 			result.checkMark.filled = atoi(value) != 0;
 		else if (strcmp(line, "radio.filled") == 0)
@@ -257,6 +267,10 @@ SaveTheme(const char* path, const Theme& theme)
 		(int)theme.checkMark.filled);
 	fprintf(file, "radio.mark %s\nradio.filled %d\n", MarkText(theme.radioMark).String(),
 		(int)theme.radioMark.filled);
+	fprintf(file, "arrow.mark %s\narrow.filled %d\n", MarkText(theme.arrowMark).String(),
+		(int)theme.arrowMark.filled);
+	fprintf(file, "scroll.mark %s\nscroll.filled %d\n", MarkText(theme.scrollMark).String(),
+		(int)theme.scrollMark.filled);
 
 	bool failed = ferror(file) != 0;
 	failed |= fclose(file) != 0;

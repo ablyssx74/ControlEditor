@@ -825,7 +825,7 @@ EditorLook::DrawScrollBarButton(BView* view, BRect rect, const BRect& updateRect
 	if ((flags & B_DISABLED) != 0)
 		color = Mix(color, fTheme.bg[kScrollBar], 0.5f);
 	float size = floorf(std::min(rect.Width(), rect.Height()) * 0.28f);
-	_Arrow(view, rect.InsetByCopy(size, size), arrow, color);
+	_Arrow(view, rect.InsetByCopy(size, size), arrow, color, &fTheme.scrollMark);
 }
 
 
@@ -864,7 +864,7 @@ EditorLook::GetScrollBarWidth(orientation direction)
 
 
 void
-EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color)
+EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color, const Mark* own)
 {
 	float cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
 	float half = std::min(rect.Width(), rect.Height()) / 2;
@@ -895,7 +895,29 @@ EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color)
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetHighColor(color);
-	if (fTheme.arrowStyle == kArrowChevron) {
+	const Mark* drawn = NULL;
+	if (own != NULL && own->count > 0)
+		drawn = own;
+	else if (fTheme.arrowStyle == kArrowCustom && fTheme.arrowMark.count > 0)
+		drawn = &fTheme.arrowMark;
+	if (drawn != NULL) {
+		// drawn pointing up: turn it a quarter, half or three quarters
+		Mark turned = *drawn;
+		for (int32 i = 0; i < turned.count; i++) {
+			int8 x = turned.x[i], y = turned.y[i];
+			if (arrow == B_DOWN_ARROW) {
+				turned.x[i] = kMarkGrid - x;
+				turned.y[i] = kMarkGrid - y;
+			} else if (arrow == B_RIGHT_ARROW) {
+				turned.x[i] = kMarkGrid - y;
+				turned.y[i] = x;
+			} else if (arrow == B_LEFT_ARROW) {
+				turned.x[i] = y;
+				turned.y[i] = kMarkGrid - x;
+			}
+		}
+		DrawMark(view, turned, BRect(cx - half, cy - half, cx + half, cy + half), 1);
+	} else if (fTheme.arrowStyle != kArrowTriangle) {
 		view->SetPenSize(2);
 		view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
 		view->StrokeLine(a, tip);

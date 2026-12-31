@@ -84,14 +84,15 @@ private:
 };
 
 
-MarkWindow::MarkWindow(const Mark& mark, bool radio, BMessenger editor, BRect over)
+MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect over)
 	:
-	BWindow(BRect(0, 0, 100, 100), radio ? "Radio mark" : "Check mark", B_FLOATING_WINDOW_LOOK,
+	BWindow(BRect(0, 0, 100, 100),
+		kind == kDrawScroll ? "Scroll bar arrow" : kind == kDrawArrow ? "Arrow" : kind == kDrawRadio ? "Radio mark" : "Check mark", B_FLOATING_WINDOW_LOOK,
 		B_NORMAL_WINDOW_FEEL,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_NOT_RESIZABLE
 			| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE),
 	fMark(mark),
-	fRadio(radio),
+	fKind(kind),
 	fNewLine(false),
 	fEditor(editor)
 {
@@ -99,11 +100,19 @@ MarkWindow::MarkWindow(const Mark& mark, bool radio, BMessenger editor, BRect ov
 	fFilled = new BCheckBox("filled", "Filled shape", new BMessage(kMsgFilled));
 	fFilled->SetValue(fMark.filled ? B_CONTROL_ON : B_CONTROL_OFF);
 
+	const bool arrow = kind == kDrawArrow || kind == kDrawScroll;
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
-		.Add(new BStringView(NULL, "Click to add points. Dashed line: the box."))
-		.Add(new BStringView(NULL, "Outside it there is most room up and right;"))
-		.Add(new BStringView(NULL, "programs usually cut off the left side."))
+		.Add(new BStringView(NULL, arrow
+			? "Click to add points. Draw it pointing up;"
+			: "Click to add points. Dashed line: the box."))
+		.Add(new BStringView(NULL, arrow
+			? "it is turned for the other directions."
+			: "Outside it there is most room up and right;"))
+		.Add(new BStringView(NULL, arrow
+			? (kind == kDrawScroll ? "Left empty, the other arrows are used."
+				: "Dashed line: the usual size of an arrow.")
+			: "programs usually cut off the left side."))
 		.Add(fCanvas)
 		.Add(fFilled)
 		.AddGroup(B_HORIZONTAL)
@@ -153,7 +162,7 @@ MarkWindow::_Changed()
 {
 	fCanvas->Invalidate();
 	BMessage message(kMsgMarkChanged);
-	message.AddBool("radio", fRadio);
+	message.AddInt32("kind", fKind);
 	message.AddData("mark", B_RAW_TYPE, &fMark, sizeof(fMark));
 	fEditor.SendMessage(&message);
 }

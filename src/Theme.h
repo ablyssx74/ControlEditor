@@ -15,7 +15,8 @@ enum ce_role {
 
 enum { kCheckTick, kCheckCross, kCheckBlock, kCheckCustom, kCheckStyles };
 enum { kRadioDot, kRadioSquare, kRadioRing, kRadioCustom, kRadioStyles };
-enum { kArrowTriangle, kArrowChevron, kArrowStyles };
+enum { kArrowTriangle, kArrowChevron, kArrowCustom, kArrowStyles };
+enum { kDrawCheck, kDrawRadio, kDrawArrow, kDrawScroll };
 
 enum {
 	kAnimate = 1,	// the switch for all of them
@@ -64,6 +65,8 @@ struct Theme {
 	Mark		checkMark;		// used by the custom styles
 	Mark		radioMark;
 	float		shadow;			// 0 none .. 1 strong
+	Mark		arrowMark;		// drawn pointing up, turned for the other ways
+	Mark		scrollMark;		// scroll bar arrows; empty: like the other arrows
 };
 
 extern const char* const kRoleNames[kRoleCount];

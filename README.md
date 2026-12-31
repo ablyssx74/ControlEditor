@@ -51,6 +51,10 @@ Animations and drawn marks tested applied on all three (V\OS in a test VM). Not 
   (`check.mark`, `radio.mark` in the theme file). The dashed 12x12 square is the box; points may lie up to
   6 squares outside. A real check box's view starts at the box's left edge and 2 px above it, so there is
   room above only a little, up and right the most, and none on the left. Menu check marks stay stock.
+- "Draw..." beside Arrows uses the same grid (`arrow.mark`, `arrow.filled`, `arrow.style 2`). Draw the
+  arrow pointing up; it is turned for the other directions. Pop-up fields, submenus and scroll bars use it.
+- "Draw..." beside "Show scroll bar arrows" gives scroll bars their own arrow (`scroll.mark`,
+  `scroll.filled`). Empty (or cleared), they use the other arrows.
 - "Shadows" (`shadow` 0..1, off in the templates): under buttons, menu fields, marks and slider thumbs,
   inside the top of text fields. Tested applied in a V\OS VM; on Haiku and RenkuOS built and rendered only.
 

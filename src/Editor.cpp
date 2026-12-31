@@ -42,7 +42,8 @@ enum {
 	kMsgRole = 'role', kMsgColor = 'colr', kMsgAlpha = 'alph', kMsgHex = 'hexc',
 	kMsgShape = 'shap', kMsgZoom = 'zoom', kMsgTemplate = 'tmpl', kMsgMockup = 'mock',
 	kMsgSave = 'save', kMsgApply = 'aply', kMsgRevert = 'rvrt', kMsgDrawCheck = 'dchk',
-	kMsgDrawRadio = 'drad', kMsgPlay = 'play'
+	kMsgDrawRadio = 'drad', kMsgDrawArrow = 'darr',
+	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgPlay = 'play'
 };
 
 
@@ -121,7 +122,7 @@ public:
 		fScrollWidth = _Slider("width", "Scroll bar width", kMsgShape, 8, 24);
 		const char* const checks[] = { "Tick", "Cross", "Block", "Your own" };
 		const char* const radios[] = { "Dot", "Square", "Ring", "Your own" };
-		const char* const arrows[] = { "Triangle", "Chevron" };
+		const char* const arrows[] = { "Triangle", "Chevron", "Your own" };
 		fCheck = _Choice(checks, 4);
 		fRadio = _Choice(radios, 4);
 		const char* const animations[] = { "Animations", "Marks draw in",
@@ -132,7 +133,7 @@ public:
 			fAnimations[i] = new BCheckBox(name.String(), animations[i],
 				new BMessage(kMsgShape));
 		}
-		fArrow = _Choice(arrows, 2);
+		fArrow = _Choice(arrows, 3);
 		fScrollArrows = new BCheckBox("arrows", "Show scroll bar arrows",
 			new BMessage(kMsgShape));
 
@@ -193,8 +194,16 @@ public:
 						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
 							new BMessage(kMsgDrawRadio)))
 					.End()
-					.Add(new BMenuField("Arrows:", fArrow))
-					.Add(fScrollArrows)
+					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+						.Add(new BMenuField("Arrows:", fArrow))
+						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+							new BMessage(kMsgDrawArrow)))
+					.End()
+					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+						.Add(fScrollArrows)
+						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+							new BMessage(kMsgDrawScroll)))
+					.End()
 					.AddStrut(B_USE_SMALL_SPACING)
 					.Add(fAnimations[0])
 					.AddGroup(B_VERTICAL, 0, 0)
@@ -217,6 +226,7 @@ public:
 			.End()
 			.AddGroup(B_HORIZONTAL)
 				.Add(fStatus)
+				.Add(new BButton("About ControlEditor", new BMessage(kMsgAbout)))
 				.Add(new BButton("Revert", new BMessage(kMsgRevert)))
 				.Add(new BButton("Apply to system", new BMessage(kMsgApply)))
 			.End();
@@ -294,7 +304,13 @@ public:
 				break;
 			case kMsgDrawCheck:
 			case kMsgDrawRadio:
-				_Draw(message->what == kMsgDrawRadio);
+				_Draw(message->what == kMsgDrawRadio ? kDrawRadio : kDrawCheck);
+				break;
+			case kMsgDrawArrow:
+				_Draw(kDrawArrow);
+				break;
+			case kMsgDrawScroll:
+				_Draw(kDrawScroll);
 				break;
 			case kMsgMarkChanged:
 			{
@@ -304,12 +320,45 @@ public:
 					|| size != sizeof(Mark)) {
 					break;
 				}
-				bool radio = message->GetBool("radio", false);
-				(radio ? fTheme.radioMark : fTheme.checkMark) = *(const Mark*)data;
-				(radio ? fTheme.radioStyle : fTheme.checkStyle)
-					= radio ? (int32)kRadioCustom : (int32)kCheckCustom;
-				(radio ? fRadio : fCheck)->ItemAt(3)->SetMarked(true);
+				const Mark& mark = *(const Mark*)data;
+				switch (message->GetInt32("kind", kDrawCheck)) {
+					case kDrawRadio:
+						fTheme.radioMark = mark;
+						fTheme.radioStyle = kRadioCustom;
+						fRadio->ItemAt(kRadioCustom)->SetMarked(true);
+						break;
+					case kDrawScroll:
+						fTheme.scrollMark = mark;
+						// a drawing is no use on hidden arrows
+						if (mark.count > 0) {
+							fTheme.scrollArrows = 1;
+							fScrollArrows->SetValue(B_CONTROL_ON);
+						}
+						break;
+					case kDrawArrow:
+						fTheme.arrowMark = mark;
+						fTheme.arrowStyle = kArrowCustom;
+						fArrow->ItemAt(kArrowCustom)->SetMarked(true);
+						break;
+					default:
+						fTheme.checkMark = mark;
+						fTheme.checkStyle = kCheckCustom;
+						fCheck->ItemAt(kCheckCustom)->SetMarked(true);
+				}
 				fPreview->Update(fTheme);
+				break;
+			}
+			case kMsgAbout:
+			{
+				BAlert* about = new BAlert("About ControlEditor",
+					"ControlEditor\n"
+					"MIT License\n"
+					"Version " APP_VERSION "\n"
+					"(c) 2026 ablyss\n\n"
+					"Enjoy!\n\n",
+					"Awesome!", NULL, NULL, B_WIDTH_AS_USUAL, B_INFO_ALERT);
+				about->SetFlags(about->Flags() | B_CLOSE_ON_ESCAPE);
+				about->Go(NULL);
 				break;
 			}
 			case kMsgPlay:
@@ -368,10 +417,13 @@ private:
 		fMarkWindow = BMessenger();
 	}
 
-	void _Draw(bool radio)
+	void _Draw(int32 kind)
 	{
 		_CloseMarkWindow();
-		BWindow* window = new MarkWindow(radio ? fTheme.radioMark : fTheme.checkMark, radio,
+		const Mark& mark = kind == kDrawScroll ? fTheme.scrollMark
+			: kind == kDrawArrow ? fTheme.arrowMark
+			: kind == kDrawRadio ? fTheme.radioMark : fTheme.checkMark;
+		BWindow* window = new MarkWindow(mark, kind,
 			BMessenger(this), Frame());
 		fMarkWindow = BMessenger(window);
 		window->Show();

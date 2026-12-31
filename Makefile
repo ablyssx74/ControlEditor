@@ -4,6 +4,8 @@
 
 OUT ?= out
 CXXFLAGS ?= -O2 -g
+# the About window shows it
+CXXFLAGS += -DAPP_VERSION=\"v$(shell cat VERSION)\"
 CXXFLAGS += -std=c++17 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-multichar
 
 ifdef VOS

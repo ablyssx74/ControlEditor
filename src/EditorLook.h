@@ -150,7 +150,8 @@ private:
 								const rgb_color& base, uint32 flags, uint32 borders);
 			void			_Field(BView* view, BRect& rect, const BRect& updateRect,
 								const rgb_color& base, bool popupIndicator, uint32 flags);
-			void			_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color);
+			void			_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color,
+								const Mark* own = NULL);
 			void			_Tab(BView* view, BRect& rect, const BRect& updateRect,
 								bool active, uint32 side);
 
