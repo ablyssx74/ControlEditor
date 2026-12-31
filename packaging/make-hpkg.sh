@@ -10,6 +10,15 @@ system=$(basename /boot/system/packages/haiku-r*.hpkg)
 system=${system#haiku-}
 system=${system%-*-*.hpkg}	# r1~beta6_hrev60531
 arch=$(getarch)
+# RenkuOS (revisions like hrev60072_4859) gets a package of its own name, so both fit in one release
+name=controleditor
+replaces=
+case $system in
+	*hrev*_*)
+		name=controleditor_renku
+		replaces='replaces { controleditor }'
+		;;
+esac
 
 rm -rf "$out/hpkg"
 mkdir -p "$out/hpkg/apps/ControlEditor" "$out/hpkg/data/deskbar/menu/Applications" \
@@ -24,7 +33,7 @@ ln -s ../../../../apps/ControlEditor/ControlEditor \
 cp README.md LICENSE "$out/hpkg/documentation/packages/controleditor/"
 
 cat > "$out/hpkg/.PackageInfo" <<EOF
-name controleditor
+name $name
 version $version
 architecture $arch
 summary "Design your own control look"
@@ -34,9 +43,10 @@ packager "ablyssx74 <noreply@users.noreply.github.com>"
 vendor "ablyssx74"
 licenses { "MIT" }
 copyrights { "2026 ablyssx74" }
-provides { controleditor = $version }
+provides { $name = $version }
+$replaces
 requires { haiku >= $system }
 EOF
-package create -q -C "$out/hpkg" "$out/controleditor-$version-$arch.hpkg"
+package create -q -C "$out/hpkg" "$out/$name-$version-$arch.hpkg"
 rm -rf "$out/hpkg"
-echo "$out/controleditor-$version-$arch.hpkg (haiku >= $system)"
+echo "$out/$name-$version-$arch.hpkg (haiku >= $system)"
