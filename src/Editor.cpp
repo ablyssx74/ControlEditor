@@ -354,6 +354,50 @@ public:
 				fPreview->Update(fTheme);
 				break;
 			}
+			case kMsgMarkColor:
+			{
+				const void* data;
+				ssize_t size;
+				if (message->FindData("color", B_RGB_COLOR_TYPE, &data, &size) != B_OK)
+					break;
+				const rgb_color color = *(const rgb_color*)data;
+				switch (message->GetInt32("kind", kDrawCheck)) {
+					case kDrawCheck:
+						fTheme.checkColor = color;
+						break;
+					case kDrawRadio:
+						fTheme.radioColor = color;
+						break;
+					case kDrawArrow:
+						fTheme.arrowColor = color;
+						break;
+					case kDrawScroll:
+						fTheme.scrollColor = color;
+						break;
+				}
+				fPreview->Update(fTheme);
+				break;
+			}
+			case kMsgMarkShadow:
+			{
+				const float shadow = message->GetFloat("shadow", -1);
+				switch (message->GetInt32("kind", kDrawCheck)) {
+					case kDrawCheck:
+						fTheme.checkShadow = shadow;
+						break;
+					case kDrawRadio:
+						fTheme.radioShadow = shadow;
+						break;
+					case kDrawArrow:
+						fTheme.arrowShadow = shadow;
+						break;
+					case kDrawScroll:
+						fTheme.scrollShadow = shadow;
+						break;
+				}
+				fPreview->Update(fTheme);
+				break;
+			}
 			case kMsgMarkChanged:
 			{
 				const void* data;
@@ -481,8 +525,33 @@ private:
 			: kind == kDrawScroll ? fTheme.scrollMark
 			: kind == kDrawArrow ? fTheme.arrowMark
 			: kind == kDrawRadio ? fTheme.radioMark : fTheme.checkMark;
+		rgb_color color = { 0, 0, 0, 0 };
+		rgb_color shown = fTheme.fg[kMark], back = fTheme.bg[kMark];
+		if (kind == kDrawCheck)
+			color = fTheme.checkColor;
+		else if (kind == kDrawRadio)
+			color = fTheme.radioColor;
+		else if (kind == kDrawArrow) {
+			color = fTheme.arrowColor;
+			shown = fTheme.fg[kControl];
+			back = fTheme.bg[kControl];
+		} else if (kind == kDrawScroll) {
+			color = fTheme.scrollColor;
+			shown = fTheme.arrowColor.alpha > 0 ? fTheme.arrowColor : fTheme.fg[kScrollBar];
+			back = fTheme.bg[kScrollBar];
+		}
+		float shadow = fTheme.checkShadow, usual = fTheme.shadow;
+		if (kind == kDrawRadio)
+			shadow = fTheme.radioShadow;
+		else if (kind == kDrawArrow)
+			shadow = fTheme.arrowShadow;
+		else if (kind == kDrawScroll) {
+			shadow = fTheme.scrollShadow;
+			if (fTheme.arrowShadow >= 0)
+				usual = fTheme.arrowShadow;
+		}
 		BWindow* window = new MarkWindow(mark, kind,
-			BMessenger(this), Frame());
+			BMessenger(this), Frame(), color, shown, back, shadow, usual);
 		fMarkWindow = BMessenger(window);
 		window->Show();
 	}
@@ -664,7 +733,7 @@ private:
 
 class EditorApp : public BApplication {
 public:
-	EditorApp() : BApplication(kSignature) {}
+	EditorApp(status_t* status) : BApplication(kSignature, status) {}
 
 	virtual void ReadyToRun()
 	{
@@ -731,7 +800,16 @@ main(int argc, char** argv)
 		fprintf(stderr, "%s\n", error.String());
 		return 1;
 	}
-	EditorApp app;
+	status_t status;
+	EditorApp app(&status);
+	// started again (from a Terminal, say): bring the running one forward. (Only the
+	// constructor can tell: asked before it, the roster may already know this very program.)
+	if (status == B_ALREADY_RUNNING) {
+		be_roster->ActivateApp(be_roster->TeamFor(kSignature));
+		return 0;
+	}
+	if (status != B_OK)
+		return 1;
 	app.Run();
 	return 0;
 }

@@ -10,11 +10,17 @@ system=$(basename /boot/system/packages/haiku-r*.hpkg)
 system=${system#haiku-}
 system=${system%-*-*.hpkg}	# r1~beta6_hrev60531
 arch=$(getarch)
-# RenkuOS (revisions like hrev60072_4859) gets a package of its own name, so both fit in one release
+# any update of a release branch (hrev59866_79, _105) has the same interfaces: ask for the branch
+case $system in
+	*hrev*_[0-9][0-9][0-9][0-9]*) ;;
+	*hrev*_*) system=${system%_*} ;;
+esac
+# RenkuOS (revisions like hrev60072_4859) gets a package of its own name, so both fit in one release.
+# (Haiku release branches have short suffixes, Beta 6 is hrev59866_79.)
 name=controleditor
 replaces=
 case $system in
-	*hrev*_*)
+	*hrev*_[0-9][0-9][0-9][0-9]*)
 		name=controleditor_renku
 		replaces='replaces { controleditor }'
 		;;

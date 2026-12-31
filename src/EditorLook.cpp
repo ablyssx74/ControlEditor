@@ -197,10 +197,11 @@ EditorLook::_Spill(BView* view, int32 kind, BRect rect, BRect box, const BRect& 
 
 // the mark with its shadow, if the theme has shadows
 void
-EditorLook::_Mark(BView* view, const Mark& mark, BRect box, float amount, rgb_color color)
+EditorLook::_Mark(BView* view, const Mark& mark, BRect box, float amount, rgb_color color,
+	float shadow)
 {
-	if (fTheme.shadow > 0) {
-		view->SetHighColor(0, 0, 0, (uint8)(110 * fTheme.shadow));
+	if (shadow > 0) {
+		view->SetHighColor(0, 0, 0, (uint8)(110 * shadow));
 		DrawMark(view, mark, box.OffsetByCopy(1, 1), amount);
 	}
 	view->SetHighColor(color);
@@ -540,7 +541,7 @@ EditorLook::_Field(BView* view, BRect& rect, const BRect& updateRect, const rgb_
 	BRect mark(rect);
 	mark.left = mark.right - (width - spacing * 2);
 	float inset = std::max(1.0f, floorf(mark.Width() * 0.2f));
-	rgb_color color = fTheme.fg[kControl];
+	rgb_color color = fTheme.arrowColor.alpha > 0 ? fTheme.arrowColor : fTheme.fg[kControl];
 	if ((flags & B_DISABLED) != 0)
 		color = Mix(color, _Fill(base), 0.5f);
 	_Arrow(view, mark.InsetByCopy(inset, std::max(0.0f, (mark.Height() - mark.Width()) / 2
@@ -661,7 +662,7 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	rgb_color edge = on || (flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder];
 	// the mark colors are for checked ones; unchecked is a plain field
 	rgb_color fill = on ? fTheme.bg[kMark] : fTheme.bg[kDocument];
-	rgb_color mark = fTheme.fg[kMark];
+	rgb_color mark = fTheme.checkColor.alpha > 0 ? fTheme.checkColor : fTheme.fg[kMark];
 	if ((flags & B_CLICKED) != 0)
 		fill = Mix(fill, mark, 0.2f);
 	if ((flags & B_DISABLED) != 0) {
@@ -687,20 +688,27 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetHighColor(mark);
+	const float shadow = fTheme.checkShadow >= 0 ? fTheme.checkShadow : fTheme.shadow;
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
 		Mark dash = EmptyMark();
 		ParseMark("3,6 9,6", dash);
-		_Mark(view, dash, box, drawn, mark);
+		_Mark(view, dash, box, drawn, mark, shadow);
 	} else if (fTheme.checkStyle == kCheckBlock) {
 		float inset = box.Width() * (0.5f - 0.23f * drawn);
+		if (shadow > 0) {
+			view->SetHighColor(0, 0, 0, (uint8)(110 * shadow));
+			view->FillRoundRect(box.InsetByCopy(inset, inset).OffsetByCopy(1, 1), radius / 2,
+				radius / 2);
+			view->SetHighColor(mark);
+		}
 		view->FillRoundRect(box.InsetByCopy(inset, inset), radius / 2, radius / 2);
 	} else if (custom) {
-		_Mark(view, fTheme.checkMark, box, drawn, mark);
+		_Mark(view, fTheme.checkMark, box, drawn, mark, shadow);
 	} else {
 		Mark built = EmptyMark();
 		ParseMark(fTheme.checkStyle == kCheckTick
 			? "3,6 5,9 9,3" : "3,3 9,9 ; 9,3 3,9", built);
-		_Mark(view, built, box, drawn, mark);
+		_Mark(view, built, box, drawn, mark, shadow);
 	}
 	view->PopState();
 }
@@ -721,7 +729,7 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 	rgb_color edge = on || (flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder];
 	// the mark colors are for checked ones; unchecked is a plain field
 	rgb_color fill = on ? fTheme.bg[kMark] : fTheme.bg[kDocument];
-	rgb_color mark = fTheme.fg[kMark];
+	rgb_color mark = fTheme.radioColor.alpha > 0 ? fTheme.radioColor : fTheme.fg[kMark];
 	if ((flags & B_CLICKED) != 0)
 		fill = Mix(fill, mark, 0.2f);
 	if ((flags & B_DISABLED) != 0) {
@@ -746,6 +754,16 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 		view->SetHighColor(mark);
 		float inset = knob.Width() * (0.5f - 0.22f * grown);
 		BRect dot = knob.InsetByCopy(inset, inset);
+		const float shadow = fTheme.radioShadow >= 0 ? fTheme.radioShadow : fTheme.shadow;
+		if (shadow > 0
+			&& (fTheme.radioStyle == kRadioDot || fTheme.radioStyle == kRadioSquare)) {
+			view->SetHighColor(0, 0, 0, (uint8)(110 * shadow));
+			if (fTheme.radioStyle == kRadioSquare)
+				view->FillRect(dot.OffsetByCopy(1, 1));
+			else
+				view->FillEllipse(dot.OffsetByCopy(1, 1));
+			view->SetHighColor(mark);
+		}
 		if (fTheme.radioStyle == kRadioSquare)
 			view->FillRect(dot);
 		else if (fTheme.radioStyle == kRadioRing) {
@@ -753,7 +771,8 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 			view->SetHighColor(fill);
 			view->FillEllipse(dot);
 		} else if (fTheme.radioStyle == kRadioCustom)
-			_Mark(view, fTheme.radioMark, knob, grown, mark);
+			_Mark(view, fTheme.radioMark, knob, grown, mark,
+				fTheme.radioShadow >= 0 ? fTheme.radioShadow : fTheme.shadow);
 		else
 			view->FillEllipse(dot);
 	}
@@ -900,7 +919,8 @@ EditorLook::DrawScrollBarButton(BView* view, BRect rect, const BRect& updateRect
 		return;
 	if (down)
 		_Round(view, rect.InsetByCopy(1, 1), 3, fTheme.bg[kBorder]);
-	rgb_color color = fTheme.fg[kScrollBar];
+	rgb_color color = fTheme.scrollColor.alpha > 0 ? fTheme.scrollColor
+		: fTheme.arrowColor.alpha > 0 ? fTheme.arrowColor : fTheme.fg[kScrollBar];
 	if ((flags & B_DISABLED) != 0)
 		color = Mix(color, fTheme.bg[kScrollBar], 0.5f);
 	float size = floorf(std::min(rect.Width(), rect.Height()) * 0.28f);
@@ -930,6 +950,8 @@ EditorLook::DrawScrollBarThumb(BView* view, BRect& rect, const BRect& updateRect
 	const float track = (upright ? rect.Width() : rect.Height()) + 1;
 	const float side = std::max(0.0f, roundf(track * (1 - fTheme.thumbFill) / 2));
 	BRect thumb = rect.InsetByCopy(upright ? side : 2, upright ? 2 : side);
+	_Shadow(view, thumb, fTheme.scrollStyle == kBodyFlat ? std::min(fTheme.radius, 4.0f)
+		: std::min(thumb.Width(), thumb.Height()) / 2);
 	if (fTheme.scrollStyle == kBodyGlossy) {
 		_Body(view, thumb, fTheme.radius, Mix(color, kBlack, 0.25f), 0, kBodyPill, false);
 		thumb.InsetBy(1, 1);
@@ -946,9 +968,16 @@ EditorLook::DrawScrollBarThumb(BView* view, BRect& rect, const BRect& updateRect
 		view->ClipToRect(thumb);
 		view->SetDrawingMode(B_OP_ALPHA);
 		view->SetHighColor(fTheme.gripColor.alpha > 0 ? fTheme.gripColor : fTheme.bg[kScrollBar]);
+		const float pen = std::max(1.0f, floorf(size / 8));
+		if (fTheme.shadow > 0) {
+			const rgb_color ink = view->HighColor();
+			view->SetHighColor(0, 0, 0, (uint8)(110 * fTheme.shadow));
+			DrawMark(view, fTheme.gripMark, BRect(x + 1, y + 1, x + size + 1, y + size + 1), 1,
+				pen);
+			view->SetHighColor(ink);
+		}
 		// thin lines: a few pixels must hold the whole drawing
-		DrawMark(view, fTheme.gripMark, BRect(x, y, x + size, y + size), 1,
-			std::max(1.0f, floorf(size / 8)));
+		DrawMark(view, fTheme.gripMark, BRect(x, y, x + size, y + size), 1, pen);
 		view->PopState();
 	}
 }
@@ -969,6 +998,10 @@ EditorLook::GetScrollBarWidth(orientation direction)
 void
 EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color, const Mark* own)
 {
+	// the scroll bar arrows (own given) may have their own shadow, else the arrows' count
+	float shadow = fTheme.arrowShadow >= 0 ? fTheme.arrowShadow : fTheme.shadow;
+	if (own != NULL && fTheme.scrollShadow >= 0)
+		shadow = fTheme.scrollShadow;
 	float cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
 	float half = std::min(rect.Width(), rect.Height()) / 2;
 	float depth = half * 0.6f;
@@ -995,17 +1028,15 @@ EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color, const
 			b.Set(cx + half, cy - depth);
 			break;
 	}
-	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetHighColor(color);
 	const Mark* drawn = NULL;
 	if (own != NULL && own->count > 0)
 		drawn = own;
 	else if (fTheme.arrowStyle == kArrowCustom && fTheme.arrowMark.count > 0)
 		drawn = &fTheme.arrowMark;
+	Mark turned = EmptyMark();
 	if (drawn != NULL) {
 		// drawn pointing up: turn it a quarter, half or three quarters
-		Mark turned = *drawn;
+		turned = *drawn;
 		for (int32 i = 0; i < turned.count; i++) {
 			int8 x = turned.x[i], y = turned.y[i];
 			if (arrow == B_DOWN_ARROW) {
@@ -1019,15 +1050,35 @@ EditorLook::_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color, const
 				turned.y[i] = kMarkGrid - x;
 			}
 		}
-		DrawMark(view, turned, BRect(cx - half, cy - half, cx + half, cy + half), 1);
-	} else if (fTheme.arrowStyle != kArrowTriangle) {
-		view->SetPenSize(2);
-		view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
-		view->StrokeLine(a, tip);
-		view->StrokeLine(tip, b);
-	} else
-		view->FillTriangle(a, tip, b);
+	}
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	// with shadows: first a dark copy a pixel down and right
+	for (int pass = shadow > 0 ? 0 : 1; pass < 2; pass++) {
+		const BPoint off = pass == 0 ? BPoint(1, 1) : BPoint(0, 0);
+		if (pass == 0)
+			view->SetHighColor(0, 0, 0, (uint8)(110 * shadow));
+		else
+			view->SetHighColor(color);
+		if (drawn != NULL) {
+			DrawMark(view, turned, BRect(cx - half, cy - half, cx + half, cy + half)
+				.OffsetByCopy(off.x, off.y), 1);
+		} else if (fTheme.arrowStyle != kArrowTriangle) {
+			view->SetPenSize(2);
+			view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+			view->StrokeLine(a + off, tip + off);
+			view->StrokeLine(tip + off, b + off);
+		} else
+			view->FillTriangle(a + off, tip + off, b + off);
+	}
 	view->PopState();
+}
+
+
+static bool
+SameColor(const rgb_color& a, const rgb_color& b)
+{
+	return a.red == b.red && a.green == b.green && a.blue == b.blue;
 }
 
 
@@ -1040,7 +1091,11 @@ EditorLook::DrawArrowShape(BView* view, BRect& rect, const BRect& updateRect,
 		Stock::DrawArrowShape(view, rect, updateRect, base, arrow, flags, tint);
 		return;
 	}
-	rgb_color color = tint_color(base, tint);
+	// on a selected menu item a color of one's own could vanish: left to the item there
+	const bool selected = SameColor(base, fTheme.bg[kSelection])
+		|| SameColor(base, fTheme.fg[kSelection]);
+	rgb_color color = fTheme.arrowColor.alpha > 0 && !selected
+		? fTheme.arrowColor : tint_color(base, tint);
 	if ((flags & B_DISABLED) != 0)
 		color = Mix(color, base, 0.5f);
 	_Arrow(view, rect.InsetByCopy(rect.Width() * 0.2f, rect.Height() * 0.2f), arrow, color);

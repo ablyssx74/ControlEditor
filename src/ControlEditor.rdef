@@ -2,6 +2,9 @@
 
 resource app_signature "application/x-vnd.ablyss-ControlEditor";
 
+// one editor at a time
+resource app_flags B_EXCLUSIVE_LAUNCH;
+
 resource vector_icon array {
 	$"6E636966090114213DFF01FFFFFFFF01F4F7FDFF01000000200100000038012F"
 	$"7CF0FF01FF9D1EFF0121A67AFF018B5CF6FF080208B7FB28B65428B7FB28C6B9"

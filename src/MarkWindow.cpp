@@ -2,7 +2,9 @@
 
 #include <Button.h>
 #include <CheckBox.h>
+#include <ColorControl.h>
 #include <LayoutBuilder.h>
+#include <Slider.h>
 #include <StringView.h>
 
 #include <algorithm>
@@ -11,19 +13,24 @@
 #include "EditorLook.h"
 
 enum { kMsgPoint = 'mpnt', kMsgNewLine = 'mnew', kMsgUndo = 'mund', kMsgClear = 'mclr',
-	kMsgFilled = 'mfil' };
+	kMsgFilled = 'mfil', kMsgPickColor = 'mpck', kMsgThemeColor = 'mthc',
+	kMsgOwnShadow = 'mosh', kMsgShadowSlid = 'mssl' };
 
-static const float kStep = 15;
+static const float kStep = 12;
 static const int32 kSquares = kMarkGrid + 2 * kMarkOver;
 static const float kMargin = 12;
 
 
 class MarkCanvas : public BView {
 public:
-	MarkCanvas(const Mark* mark)
+	MarkCanvas(const Mark* mark, const rgb_color* ink, const rgb_color* back,
+		const float* shadow)
 		:
 		BView("canvas", B_WILL_DRAW),
-		fMark(mark)
+		fMark(mark),
+		fInk(ink),
+		fBack(back),
+		fShadow(shadow)
 	{
 		BSize size(kSquares * kStep + 2 * kMargin, kSquares * kStep + 2 * kMargin);
 		SetExplicitMinSize(size);
@@ -37,7 +44,7 @@ public:
 		BRect box = grid.InsetByCopy(kMarkOver * kStep, kMarkOver * kStep);
 		SetHighColor(236, 236, 240);
 		FillRect(Bounds());
-		SetHighColor(255, 255, 255);
+		SetHighColor(*fBack);
 		FillRect(box);
 		SetHighColor(210, 210, 218);
 		for (int32 i = 0; i <= kSquares; i++) {
@@ -47,7 +54,12 @@ public:
 				BPoint(grid.right, grid.top + i * kStep));
 		}
 		SetDrawingMode(B_OP_ALPHA);
-		SetHighColor(40, 90, 200, 170);
+		if (*fShadow > 0) {
+			// as in the control, a pixel there is some 4 squares here
+			SetHighColor(0, 0, 0, (uint8)(110 * *fShadow));
+			EditorLook::DrawMark(this, *fMark, box.OffsetByCopy(kStep / 2, kStep / 2), 1);
+		}
+		SetHighColor(*fInk);
 		EditorLook::DrawMark(this, *fMark, box, 1);
 		SetDrawingMode(B_OP_COPY);
 
@@ -64,10 +76,13 @@ public:
 		}
 		SetPenSize(1);
 
-		SetHighColor(20, 30, 60);
 		for (int32 i = 0; i < fMark->count; i++) {
-			FillEllipse(BPoint(box.left + fMark->x[i] * kStep,
-				box.top + fMark->y[i] * kStep), 3, 3);
+			BPoint point(box.left + fMark->x[i] * kStep, box.top + fMark->y[i] * kStep);
+			// ringed, to be seen on dark and light
+			SetHighColor(255, 255, 255);
+			FillEllipse(point, 4, 4);
+			SetHighColor(20, 30, 60);
+			FillEllipse(point, 3, 3);
 		}
 	}
 
@@ -81,10 +96,14 @@ public:
 
 private:
 	const Mark* fMark;
+	const rgb_color* fInk;
+	const rgb_color* fBack;
+	const float* fShadow;
 };
 
 
-MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect over)
+MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect over,
+	rgb_color color, rgb_color shown, rgb_color back, float shadow, float usual)
 	:
 	BWindow(BRect(0, 0, 100, 100),
 		kind == kDrawCorner ? "Button corner" : kind == kDrawGrip ? "Thumb grip"
@@ -95,9 +114,26 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 	fMark(mark),
 	fKind(kind),
 	fNewLine(false),
-	fEditor(editor)
+	fEditor(editor),
+	fPicker(NULL),
+	fColor(color),
+	fShown(shown),
+	fBack(back),
+	fOwnShadow(NULL),
+	fShadow(NULL),
+	fUsual(usual),
+	fShadowNow(0)
 {
-	fCanvas = new MarkCanvas(&fMark);
+	// the corner is a shape and the grip's color is in the other window
+	const bool colored = kind != kDrawCorner && kind != kDrawGrip;
+	if (colored) {
+		fInk = color.alpha > 0 ? color : shown;
+		fShadowNow = shadow >= 0 ? shadow : usual;
+	} else {
+		fInk.set_to(40, 90, 200, 170);
+		fBack.set_to(255, 255, 255, 255);
+	}
+	fCanvas = new MarkCanvas(&fMark, &fInk, &fBack, &fShadowNow);
 	fFilled = new BCheckBox("filled", "Filled shape", new BMessage(kMsgFilled));
 	fFilled->SetValue(fMark.filled ? B_CONTROL_ON : B_CONTROL_OFF);
 
@@ -134,7 +170,33 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 			.Add(new BButton("Clear", new BMessage(kMsgClear)))
 		.End();
 
+	if (colored) {
+		fPicker = new BColorControl(B_ORIGIN, B_CELLS_32x8, 4, "color",
+			new BMessage(kMsgPickColor));
+		fPicker->SetValue(fInk);
+		BView* reset = new BButton("Theme color", new BMessage(kMsgThemeColor));
+		fOwnShadow = new BCheckBox("ownshadow", "Own shadow:", new BMessage(kMsgOwnShadow));
+		fOwnShadow->SetValue(shadow >= 0 ? B_CONTROL_ON : B_CONTROL_OFF);
+		fShadow = new BSlider("shadow", NULL, NULL, 0, 100, B_HORIZONTAL);
+		fShadow->SetModificationMessage(new BMessage(kMsgShadowSlid));
+		fShadow->SetExplicitMinSize(BSize(130, B_SIZE_UNSET));
+		fShadow->SetValue((int32)(fShadowNow * 100 + 0.5f));
+		fShadow->SetEnabled(shadow >= 0);
+		BLayoutBuilder::Group<>((BGroupLayout*)GetLayout())
+			.Add(new BStringView(NULL, "Color:"))
+			.Add(fPicker)
+			.AddGroup(B_HORIZONTAL)
+				.Add(reset)
+				.Add(fOwnShadow)
+				.Add(fShadow)
+			.End();
+	}
+
 	CenterIn(over);
+	if (colored) {
+		fOwnShadow->SetTarget(this);
+		fShadow->SetTarget(this);
+	}
 }
 
 
@@ -160,6 +222,29 @@ MarkWindow::MessageReceived(BMessage* message)
 			fMark.count = 0;
 			_Changed();
 			break;
+		case kMsgPickColor:
+			fColor = fPicker->ValueAsColor();
+			fColor.alpha = 255;
+			fInk = fColor;
+			_SendColor();
+			break;
+		case kMsgThemeColor:
+			fColor.set_to(0, 0, 0, 0);
+			fInk = fShown;
+			fPicker->SetValue(fInk);
+			_SendColor();
+			break;
+		case kMsgOwnShadow:
+		case kMsgShadowSlid:
+		{
+			const bool own = fOwnShadow->Value() == B_CONTROL_ON;
+			fShadow->SetEnabled(own);
+			if (!own)
+				fShadow->SetValue((int32)(fUsual * 100 + 0.5f));
+			fShadowNow = fShadow->Value() / 100.0f;
+			_SendShadow();
+			break;
+		}
 		case kMsgFilled:
 			fMark.filled = fFilled->Value() == B_CONTROL_ON;
 			_Changed();
@@ -167,6 +252,28 @@ MarkWindow::MessageReceived(BMessage* message)
 		default:
 			BWindow::MessageReceived(message);
 	}
+}
+
+
+void
+MarkWindow::_SendColor()
+{
+	fCanvas->Invalidate();
+	BMessage message(kMsgMarkColor);
+	message.AddInt32("kind", fKind);
+	message.AddData("color", B_RGB_COLOR_TYPE, &fColor, sizeof(fColor));
+	fEditor.SendMessage(&message);
+}
+
+
+void
+MarkWindow::_SendShadow()
+{
+	fCanvas->Invalidate();
+	BMessage message(kMsgMarkShadow);
+	message.AddInt32("kind", fKind);
+	message.AddFloat("shadow", fOwnShadow->Value() == B_CONTROL_ON ? fShadowNow : -1);
+	fEditor.SendMessage(&message);
 }
 
 

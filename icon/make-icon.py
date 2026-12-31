@@ -118,6 +118,9 @@ rdef = '''// written by icon/make-icon.py
 
 resource app_signature "application/x-vnd.ablyss-ControlEditor";
 
+// one editor at a time
+resource app_flags B_EXCLUSIVE_LAUNCH;
+
 resource vector_icon array {
 %s};
 ''' % lines

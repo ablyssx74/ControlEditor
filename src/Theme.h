@@ -88,6 +88,14 @@ struct Theme {
 	Mark		cornerMark;		// a button's top left corner; empty: round
 	Mark		gripMark;		// in the middle of a scroll thumb
 	rgb_color	gripColor;		// alpha 0: the track color
+	rgb_color	checkColor;		// alpha 0: the "Check mark" text color
+	rgb_color	radioColor;		// alpha 0: the same
+	rgb_color	arrowColor;		// alpha 0: the text color where the arrow is
+	rgb_color	scrollColor;	// scroll bar arrows; alpha 0: arrowColor, else the thumb's
+	float		checkShadow;	// 0..1 for the mark itself; below 0: as "shadow"
+	float		radioShadow;
+	float		arrowShadow;
+	float		scrollShadow;	// scroll bar arrows; below 0: as the arrows
 	Mark		scrollMark;		// scroll bar arrows; empty: like the other arrows
 };
 

@@ -110,6 +110,7 @@ LoadTemplate(int32 index, Theme& theme)
 	theme.cornerMark = EmptyMark();
 	theme.gripMark = EmptyMark();
 	theme.gripColor.set_to(0, 0, 0, 0);
+	theme.checkShadow = theme.radioShadow = theme.arrowShadow = theme.scrollShadow = -1;
 }
 
 
@@ -230,6 +231,22 @@ LoadTheme(const char* path, Theme& theme)
 			ParseMark(value, result.gripMark);
 		else if (strcmp(line, "thumb.grip.filled") == 0)
 			result.gripMark.filled = atoi(value) != 0;
+		else if (strcmp(line, "check.shadow") == 0)
+			result.checkShadow = Bounded(value, -1, 1);
+		else if (strcmp(line, "radio.shadow") == 0)
+			result.radioShadow = Bounded(value, -1, 1);
+		else if (strcmp(line, "arrow.shadow") == 0)
+			result.arrowShadow = Bounded(value, -1, 1);
+		else if (strcmp(line, "scroll.shadow") == 0)
+			result.scrollShadow = Bounded(value, -1, 1);
+		else if (strcmp(line, "check.color") == 0)
+			ParseColor(value, result.checkColor);
+		else if (strcmp(line, "radio.color") == 0)
+			ParseColor(value, result.radioColor);
+		else if (strcmp(line, "arrow.color") == 0)
+			ParseColor(value, result.arrowColor);
+		else if (strcmp(line, "scroll.color") == 0)
+			ParseColor(value, result.scrollColor);
 		else if (strcmp(line, "thumb.grip.color") == 0)
 			ParseColor(value, result.gripColor);
 		else if (strcmp(line, "scroll.mark") == 0)
@@ -299,6 +316,15 @@ SaveTheme(const char* path, const Theme& theme)
 	fprintf(file, "\nbutton.corner %s\nthumb.grip %s\nthumb.grip.filled %d\n",
 		MarkText(theme.cornerMark).String(), MarkText(theme.gripMark).String(),
 		(int)theme.gripMark.filled);
+	const char* const keys[] = { "check.color", "radio.color", "arrow.color", "scroll.color" };
+	const rgb_color* colors[] = { &theme.checkColor, &theme.radioColor, &theme.arrowColor,
+		&theme.scrollColor };
+	for (int i = 0; i < 4; i++) {
+		fprintf(file, "%s #%02x%02x%02x%02x\n", keys[i], colors[i]->red, colors[i]->green,
+			colors[i]->blue, colors[i]->alpha);
+	}
+	fprintf(file, "check.shadow %g\nradio.shadow %g\narrow.shadow %g\nscroll.shadow %g\n",
+		theme.checkShadow, theme.radioShadow, theme.arrowShadow, theme.scrollShadow);
 	const rgb_color& grip = theme.gripColor;
 	fprintf(file, "thumb.grip.color #%02x%02x%02x%02x\n", grip.red, grip.green, grip.blue, grip.alpha);
 	fprintf(file, "animations %d\n", (int)theme.animations);

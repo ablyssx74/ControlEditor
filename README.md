@@ -42,13 +42,13 @@ applied add-on is a copy in your settings and stays otherwise.
 
 If the desktop is unusable: create `~/config/settings/ControlEditor/off` or delete the add-on file.
 
-## State (2026-12-30)
-Builds on Haiku hrev60531, RenkuOS 4859 and V\OS. Apply and revert tested on all three (V\OS in a test VM).
-RenkuOS switches the look in running programs too (Tracker and Deskbar included); Haiku and V\OS only in
-programs started afterwards. The add-on stays mapped in such programs after revert, unused.
-The button and scroll bar styles, drawings and colors of 0.1.5 are tested in a V\OS VM only; on Haiku
-and RenkuOS they are built, not yet tried. The 32 bit (gcc2) build is tested on a real 32 bit Haiku PC;
-programs built with the newer compiler there (x86) are not covered by it. Not covered: fonts, window decorators, icons, wallpaper.
+## State (2026-12-31)
+The Haiku packages are built on R1/beta6 and need hrev59866 (Beta 6) or newer, 64 or 32 bit. Apply and
+Revert are tested on Beta 6 in virtual machines and on a real 32 bit Haiku PC (0.1.5); RenkuOS and V\OS
+were tested with apply and revert too (V\OS in a virtual machine). RenkuOS switches the look in running
+programs too (Tracker and Deskbar included); Haiku and V\OS only in programs started afterwards. The
+add-on stays mapped in such programs after revert, unused. On 32 bit Haiku, programs built with the newer
+compiler (x86) keep the stock look. Not covered: fonts, window decorators, icons, wallpaper.
 
 ## Animations and your own marks
 - Per theme (`animations` bits): marks draw in, buttons fade on hover, default button pulses, progress
@@ -70,7 +70,13 @@ programs built with the newer compiler there (x86) are not covered by it. Not co
   the colors of the button face and text, scroll thumb, track and grip (`thumb.grip.color`), a grid to paint light and dark bands (`shade`, nine from -4 to 4),
   and two drawings: a button corner, mirrored to all four (`button.corner`), and a grip on the scroll thumb
   (`thumb.grip`).
-- "Shadows" (`shadow` 0..1, off in the templates): under buttons, menu fields, marks and slider thumbs,
+- The "Draw..." windows for check mark, radio mark, arrows and scroll bar arrows also set their color
+  (`check.color`, `radio.color`, `arrow.color`, `scroll.color`); "Theme color" goes back to the theme's.
+  "Own shadow" gives that mark a shadow of its own strength (`check.shadow` and so on; -1 follows
+  "Shadows").
+- Only one editor runs at a time.
+- "Shadows" (`shadow` 0..1, off in the templates): under buttons, menu fields, marks, arrows and
+  chevrons, radio dots, scroll and slider thumbs and the thumb grip,
   inside the top of text fields. Tested applied in a V\OS VM; on Haiku and RenkuOS built and rendered only.
 
 ## License
