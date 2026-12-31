@@ -55,6 +55,11 @@ Animations and drawn marks tested applied on all three (V\OS in a test VM). Not 
   arrow pointing up; it is turned for the other directions. Pop-up fields, submenus and scroll bars use it.
 - "Draw..." beside "Show scroll bar arrows" gives scroll bars their own arrow (`scroll.mark`,
   `scroll.filled`). Empty (or cleared), they use the other arrows.
+- "Buttons and scroll bars..." has Flat, Pill and Glossy styles for each (`button.style`, `scroll.style`),
+  the thumb's thickness (`thumb.fill`),
+  the colors of the button face and text, scroll thumb, track and grip (`thumb.grip.color`), a grid to paint light and dark bands (`shade`, nine from -4 to 4),
+  and two drawings: a button corner, mirrored to all four (`button.corner`), and a grip on the scroll thumb
+  (`thumb.grip`).
 - "Shadows" (`shadow` 0..1, off in the templates): under buttons, menu fields, marks and slider thumbs,
   inside the top of text fields. Tested applied in a V\OS VM; on Haiku and RenkuOS built and rendered only.
 

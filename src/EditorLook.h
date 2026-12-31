@@ -20,7 +20,8 @@ public:
 			void			SetClock(bigtime_t now) { fMotion.SetClock(now); }
 			void			ForgetMotion() { fMotion.Forget(); }
 
-	static	void			DrawMark(BView* view, const Mark& mark, BRect box, float amount);
+	static	void			DrawMark(BView* view, const Mark& mark, BRect box, float amount,
+								float pen = 0);	// 0: by the size of the box
 
 	virtual	void			DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect,
 								const rgb_color& base, const rgb_color& background,
@@ -144,6 +145,8 @@ private:
 			rgb_color		_Fill(const rgb_color& base) const;
 			void			_Round(BView* view, BRect rect, float radius, rgb_color color,
 								float gradient = 0);
+			void			_Body(BView* view, BRect rect, float radius, rgb_color color,
+								float gradient, int32 style, bool corner, bool across = false);
 			void			_Frame(BView* view, BRect& rect, const BRect& updateRect,
 								const rgb_color& background, uint32 flags, uint32 borders);
 			void			_Face(BView* view, BRect& rect, const BRect& updateRect,

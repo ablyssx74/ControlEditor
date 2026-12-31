@@ -22,7 +22,7 @@ endif
 all: $(OUT)/ControlEditor $(OUT)/ControlEditorLook
 
 # the icon and signature go into the program as resources, and from there into its attributes
-$(OUT)/ControlEditor: src/Editor.cpp src/Views.cpp src/Apply.cpp src/MarkWindow.cpp src/EditorLook.cpp src/Motion.cpp src/Theme.cpp src/*.h $(OUT)/ControlEditor.rsrc | $(OUT)
+$(OUT)/ControlEditor: src/Editor.cpp src/Views.cpp src/Apply.cpp src/MarkWindow.cpp src/ShapeWindow.cpp src/EditorLook.cpp src/Motion.cpp src/Theme.cpp src/*.h $(OUT)/ControlEditor.rsrc | $(OUT)
 	$(CXX) $(CXXFLAGS) $(filter %.cpp,$^) -o $@ $(APP_LIBS)
 	xres -o $@ $(OUT)/ControlEditor.rsrc
 ifdef VOS

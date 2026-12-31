@@ -103,6 +103,13 @@ LoadTemplate(int32 index, Theme& theme)
 	theme.radioMark.filled = 1;
 	ParseMark("2,8 6,3 10,8", theme.arrowMark);
 	theme.scrollMark = Mark{};
+	theme.buttonStyle = kBodyFlat;
+	theme.scrollStyle = kBodyFlat;
+	theme.thumbFill = 0.7f;
+	memset(theme.shade, 0, sizeof(theme.shade));
+	theme.cornerMark = Mark{};
+	theme.gripMark = Mark{};
+	theme.gripColor.set_to(0, 0, 0, 0);
 }
 
 
@@ -202,6 +209,29 @@ LoadTheme(const char* path, Theme& theme)
 			ParseMark(value, result.arrowMark);
 		else if (strcmp(line, "arrow.filled") == 0)
 			result.arrowMark.filled = atoi(value) != 0;
+		else if (strcmp(line, "button.style") == 0)
+			result.buttonStyle = (int32)Bounded(value, 0, kBodyStyles - 1);
+		else if (strcmp(line, "scroll.style") == 0)
+			result.scrollStyle = (int32)Bounded(value, 0, kBodyStyles - 1);
+		else if (strcmp(line, "thumb.fill") == 0)
+			result.thumbFill = Bounded(value, 0.3f, 1);
+		else if (strcmp(line, "shade") == 0) {
+			const char* next = value;
+			for (int32 i = 0; i < kShadeRows; i++) {
+				int step = 0, used = 0;
+				if (sscanf(next, " %d%n", &step, &used) != 1)
+					break;
+				result.shade[i] = std::max(-(int)kShadeSteps, std::min(step, (int)kShadeSteps));
+				next += used;
+			}
+		} else if (strcmp(line, "button.corner") == 0)
+			ParseMark(value, result.cornerMark);
+		else if (strcmp(line, "thumb.grip") == 0)
+			ParseMark(value, result.gripMark);
+		else if (strcmp(line, "thumb.grip.filled") == 0)
+			result.gripMark.filled = atoi(value) != 0;
+		else if (strcmp(line, "thumb.grip.color") == 0)
+			ParseColor(value, result.gripColor);
 		else if (strcmp(line, "scroll.mark") == 0)
 			ParseMark(value, result.scrollMark);
 		else if (strcmp(line, "scroll.filled") == 0)
@@ -262,6 +292,15 @@ SaveTheme(const char* path, const Theme& theme)
 		(int)theme.radioStyle, (int)theme.arrowStyle);
 
 	fprintf(file, "shadow %g\n", theme.shadow);
+	fprintf(file, "button.style %d\nscroll.style %d\nthumb.fill %g\nshade", (int)theme.buttonStyle,
+		(int)theme.scrollStyle, theme.thumbFill);
+	for (int32 i = 0; i < kShadeRows; i++)
+		fprintf(file, " %d", theme.shade[i]);
+	fprintf(file, "\nbutton.corner %s\nthumb.grip %s\nthumb.grip.filled %d\n",
+		MarkText(theme.cornerMark).String(), MarkText(theme.gripMark).String(),
+		(int)theme.gripMark.filled);
+	const rgb_color& grip = theme.gripColor;
+	fprintf(file, "thumb.grip.color #%02x%02x%02x%02x\n", grip.red, grip.green, grip.blue, grip.alpha);
 	fprintf(file, "animations %d\n", (int)theme.animations);
 	fprintf(file, "check.mark %s\ncheck.filled %d\n", MarkText(theme.checkMark).String(),
 		(int)theme.checkMark.filled);

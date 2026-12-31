@@ -97,7 +97,7 @@ EditorLook::_Loop(BView* view, int32 kind, BRect where, bigtime_t period)
 
 // The part "amount" (0..1) of a mark: lines are drawn along, shapes grow.
 void
-EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount)
+EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount, float pen)
 {
 	if (mark.count == 0 || amount <= 0)
 		return;
@@ -113,7 +113,7 @@ EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount)
 	}
 
 	view->PushState();
-	view->SetPenSize(std::max(2.0f, floorf(box.Width() / 6)));
+	view->SetPenSize(pen > 0 ? pen : std::max(2.0f, floorf(box.Width() / 6)));
 	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
 
 	if (mark.filled) {
@@ -247,6 +247,77 @@ EditorLook::_Round(BView* view, BRect rect, float radius, rgb_color color, float
 // #pragma mark - buttons and fields
 
 
+// The body of a button or scroll thumb: its corners (round, or the drawn one
+// mirrored four times) and its shading (painted, the glossy one, or the theme's
+// gradient). Thumbs that stand upright are shaded from left to right.
+void
+EditorLook::_Body(BView* view, BRect rect, float radius, rgb_color color, float gradient,
+	int32 style, bool corner, bool across)
+{
+	if (!rect.IsValid())
+		return;
+	static const int8 kGloss[kShadeRows] = { 4, 3, 1, 0, -2, -2, -1, 0, 1 };
+	const int8* shade = NULL;
+	for (int32 i = 0; i < kShadeRows; i++) {
+		if (fTheme.shade[i] != 0)
+			shade = fTheme.shade;
+	}
+	if (shade == NULL && style == kBodyGlossy)
+		shade = kGloss;
+
+	const float half = std::min(rect.Width(), rect.Height()) / 2;
+	if (style == kBodyPill || (style == kBodyGlossy && across))
+		radius = half;
+	const Mark& edge = fTheme.cornerMark;
+	const bool drawn = corner && edge.count >= 2;
+	// nothing special: the plain rounded rect
+	if (shade == NULL && !drawn) {
+		_Round(view, rect, radius, color, gradient);
+		return;
+	}
+
+	BGradientLinear paint;
+	paint.SetStart(rect.LeftTop());
+	paint.SetEnd(across ? rect.RightTop() : rect.LeftBottom());
+	if (shade != NULL) {
+		for (int32 i = 0; i < kShadeRows; i++) {
+			float step = shade[i];
+			paint.AddColor(step > 0 ? Mix(color, kWhite, step * 0.12f)
+				: Mix(color, kBlack, -step * 0.09f), i * 255.0f / (kShadeRows - 1));
+		}
+	} else {
+		paint.AddColor(Mix(color, kWhite, gradient), 0);
+		paint.AddColor(Mix(color, kBlack, gradient * 0.6f), 255);
+	}
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	if (!drawn) {
+		radius = std::max(0.0f, std::min(radius, half));
+		view->FillRoundRect(rect, radius, radius, paint);
+	} else {
+		float size = std::min(std::max(radius, 5.0f), half);
+		const bool backwards = edge.x[0] > edge.x[edge.count - 1];
+		BPoint points[4 * kMarkPoints];
+		int32 count = 0;
+		// top left, top right, bottom right, bottom left, going round
+		for (int32 turn = 0; turn < 4; turn++) {
+			for (int32 i = 0; i < edge.count; i++) {
+				int32 at = (turn % 2 == 0) != backwards ? i : edge.count - 1 - i;
+				float x = std::max(0, std::min((int)edge.x[at], (int)kMarkGrid)) * size
+					/ kMarkGrid;
+				float y = std::max(0, std::min((int)edge.y[at], (int)kMarkGrid)) * size
+					/ kMarkGrid;
+				points[count++].Set(turn == 0 || turn == 3 ? rect.left + x : rect.right - x,
+					turn < 2 ? rect.top + y : rect.bottom - y);
+			}
+		}
+		view->FillPolygon(points, count, paint);
+	}
+	view->PopState();
+}
+
+
 // Leaves rect inset exactly as the stock look does, so layouts do not move.
 void
 EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
@@ -273,7 +344,10 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 			outline.top += std::max(0.0f, top - 1);
 			outline.right -= std::max(0.0f, right - 1);
 			outline.bottom -= std::max(0.0f, bottom - 1);
-			const float radius = borders == B_ALL_BORDERS ? fTheme.radius : 0;
+			const bool whole = borders == B_ALL_BORDERS;
+			float radius = whole ? fTheme.radius : 0;
+			if (whole && fTheme.buttonStyle == kBodyPill)
+				radius = outline.Height() / 2;
 			if ((flags & B_DEFAULT_BUTTON) != 0) {
 				uint8 glow = 70;
 				if (_Animates(kAnimPulse) && (flags & B_DISABLED) == 0) {
@@ -281,7 +355,7 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 					if (phase >= 0)
 						glow = (uint8)(30 + 130 * (0.5f - 0.5f * cosf(phase * 2 * M_PI)));
 				}
-				_Round(view, rect, fTheme.radius + 1,
+				_Round(view, rect, radius + 1,
 					(rgb_color){ edge.red, edge.green, edge.blue, glow });
 			}
 			if (shadowed) {
@@ -289,7 +363,10 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 				if ((flags & (B_ACTIVATED | B_CLICKED | B_DISABLED)) == 0)
 					_Shadow(view, outline, radius);
 			}
-			_Round(view, outline, radius, edge);
+			if (whole && fTheme.cornerMark.count >= 2)
+				_Body(view, outline, radius, edge, 0, kBodyFlat, true);
+			else
+				_Round(view, outline, radius, edge);
 		}
 	}
 	rect.left += left;
@@ -321,7 +398,9 @@ EditorLook::_Face(BView* view, BRect& rect, const BRect& updateRect, const rgb_c
 		fill = Mix(fill, fTheme.bg[kAccent], 0.16f * light);
 	if ((flags & B_DISABLED) != 0)
 		fill = Mix(fill, fTheme.bg[kPanel], 0.5f);
-	_Round(view, rect, borders == B_ALL_BORDERS ? fTheme.radius - 1 : 0, fill, fTheme.gradient);
+	const bool whole = borders == B_ALL_BORDERS;
+	_Body(view, rect, whole ? fTheme.radius - 1 : 0, fill, fTheme.gradient,
+		whole ? fTheme.buttonStyle : kBodyFlat, whole);
 }
 
 
@@ -449,8 +528,8 @@ EditorLook::_Field(BView* view, BRect& rect, const BRect& updateRect, const rgb_
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 	// outlined here: the field's inner view covers most of the frame
-	_Round(view, rect, fTheme.radius - 1,
-		(flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder]);
+	_Body(view, rect, fTheme.buttonStyle == kBodyPill ? rect.Height() / 2 : fTheme.radius - 1,
+		(flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder], 0, kBodyFlat, true);
 	BRect face = rect.InsetByCopy(1, 1);
 	_Face(view, face, updateRect, base, flags, B_ALL_BORDERS);
 	if (!popupIndicator)
@@ -847,7 +926,31 @@ EditorLook::DrawScrollBarThumb(BView* view, BRect& rect, const BRect& updateRect
 		color = Mix(color, fTheme.bg[kAccent], 0.4f);
 	if ((flags & B_DISABLED) != 0)
 		color = Mix(color, fTheme.bg[kScrollBar], 0.6f);
-	_Round(view, rect.InsetByCopy(2, 2), fTheme.radius, color);
+	const bool upright = direction == B_VERTICAL;
+	const float track = (upright ? rect.Width() : rect.Height()) + 1;
+	const float side = std::max(0.0f, roundf(track * (1 - fTheme.thumbFill) / 2));
+	BRect thumb = rect.InsetByCopy(upright ? side : 2, upright ? 2 : side);
+	if (fTheme.scrollStyle == kBodyGlossy) {
+		_Body(view, thumb, fTheme.radius, Mix(color, kBlack, 0.25f), 0, kBodyPill, false);
+		thumb.InsetBy(1, 1);
+	}
+	_Body(view, thumb, fTheme.radius, color, 0, fTheme.scrollStyle, false, upright);
+
+	// the grip, if the thumb is long enough to hold it
+	// a square half again as wide as the thumb, so lines drawn inside it stay apart
+	float size = std::max(6.0f, roundf(std::min(thumb.Width(), thumb.Height()) * 1.5f));
+	if (fTheme.gripMark.count > 0 && std::max(thumb.Width(), thumb.Height()) >= size + 4) {
+		float x = floorf((thumb.left + thumb.right - size) / 2);
+		float y = floorf((thumb.top + thumb.bottom - size) / 2);
+		view->PushState();
+		view->ClipToRect(thumb);
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetHighColor(fTheme.gripColor.alpha > 0 ? fTheme.gripColor : fTheme.bg[kScrollBar]);
+		// thin lines: a few pixels must hold the whole drawing
+		DrawMark(view, fTheme.gripMark, BRect(x, y, x + size, y + size), 1,
+			std::max(1.0f, floorf(size / 8)));
+		view->PopState();
+	}
 }
 
 

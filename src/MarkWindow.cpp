@@ -87,7 +87,8 @@ private:
 MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect over)
 	:
 	BWindow(BRect(0, 0, 100, 100),
-		kind == kDrawScroll ? "Scroll bar arrow" : kind == kDrawArrow ? "Arrow" : kind == kDrawRadio ? "Radio mark" : "Check mark", B_FLOATING_WINDOW_LOOK,
+		kind == kDrawCorner ? "Button corner" : kind == kDrawGrip ? "Thumb grip"
+			: kind == kDrawScroll ? "Scroll bar arrow" : kind == kDrawArrow ? "Arrow" : kind == kDrawRadio ? "Radio mark" : "Check mark", B_FLOATING_WINDOW_LOOK,
 		B_NORMAL_WINDOW_FEEL,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_NOT_RESIZABLE
 			| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE),
@@ -101,18 +102,30 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 	fFilled->SetValue(fMark.filled ? B_CONTROL_ON : B_CONTROL_OFF);
 
 	const bool arrow = kind == kDrawArrow || kind == kDrawScroll;
+	const char* lines[3] = {
+		arrow ? "Click to add points. Draw it pointing up;"
+			: "Click to add points. Dashed line: the box.",
+		arrow ? "it is turned for the other directions."
+			: "Outside it there is most room up and right;",
+		arrow ? (kind == kDrawScroll ? "Left empty, the other arrows are used."
+				: "Dashed line: the usual size of an arrow.")
+			: "programs usually cut off the left side."
+	};
+	if (kind == kDrawCorner) {
+		lines[0] = "The dashed square is a button's top left corner.";
+		lines[1] = "Click its edge from the left side up to the top;";
+		lines[2] = "it is mirrored to the other corners. Empty: round.";
+		fFilled->SetEnabled(false);
+	} else if (kind == kDrawGrip) {
+		lines[0] = "Click to add points. Dashed line: the grip.";
+		lines[1] = "It sits in the middle of the scroll thumb, only a";
+		lines[2] = "few pixels: stay a little inside. Empty: none.";
+	}
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
-		.Add(new BStringView(NULL, arrow
-			? "Click to add points. Draw it pointing up;"
-			: "Click to add points. Dashed line: the box."))
-		.Add(new BStringView(NULL, arrow
-			? "it is turned for the other directions."
-			: "Outside it there is most room up and right;"))
-		.Add(new BStringView(NULL, arrow
-			? (kind == kDrawScroll ? "Left empty, the other arrows are used."
-				: "Dashed line: the usual size of an arrow.")
-			: "programs usually cut off the left side."))
+		.Add(new BStringView(NULL, lines[0]))
+		.Add(new BStringView(NULL, lines[1]))
+		.Add(new BStringView(NULL, lines[2]))
 		.Add(fCanvas)
 		.Add(fFilled)
 		.AddGroup(B_HORIZONTAL)

@@ -16,7 +16,12 @@ enum ce_role {
 enum { kCheckTick, kCheckCross, kCheckBlock, kCheckCustom, kCheckStyles };
 enum { kRadioDot, kRadioSquare, kRadioRing, kRadioCustom, kRadioStyles };
 enum { kArrowTriangle, kArrowChevron, kArrowCustom, kArrowStyles };
-enum { kDrawCheck, kDrawRadio, kDrawArrow, kDrawScroll };
+enum { kDrawCheck, kDrawRadio, kDrawArrow, kDrawScroll, kDrawCorner, kDrawGrip };
+// buttons and scroll bar thumbs
+enum { kBodyFlat, kBodyPill, kBodyGlossy, kBodyStyles };
+// painted shading: bands from top to bottom, each -kShadeSteps (dark) .. kShadeSteps
+static const int32 kShadeRows = 9;
+static const int32 kShadeSteps = 4;
 
 enum {
 	kAnimate = 1,	// the switch for all of them
@@ -66,6 +71,13 @@ struct Theme {
 	Mark		radioMark;
 	float		shadow;			// 0 none .. 1 strong
 	Mark		arrowMark;		// drawn pointing up, turned for the other ways
+	int32		buttonStyle;	// kBody...
+	int32		scrollStyle;
+	float		thumbFill;		// 0.3..1 of the scroll bar's width
+	int8		shade[kShadeRows];	// all 0: the style's own shading
+	Mark		cornerMark;		// a button's top left corner; empty: round
+	Mark		gripMark;		// in the middle of a scroll thumb
+	rgb_color	gripColor;		// alpha 0: the track color
 	Mark		scrollMark;		// scroll bar arrows; empty: like the other arrows
 };
 

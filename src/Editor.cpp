@@ -33,6 +33,7 @@
 
 #include "Apply.h"
 #include "MarkWindow.h"
+#include "ShapeWindow.h"
 #include "Theme.h"
 #include "Views.h"
 
@@ -43,7 +44,7 @@ enum {
 	kMsgShape = 'shap', kMsgZoom = 'zoom', kMsgTemplate = 'tmpl', kMsgMockup = 'mock',
 	kMsgSave = 'save', kMsgApply = 'aply', kMsgRevert = 'rvrt', kMsgDrawCheck = 'dchk',
 	kMsgDrawRadio = 'drad', kMsgDrawArrow = 'darr',
-	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgPlay = 'play'
+	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgShapeWindow = 'shwn', kMsgPlay = 'play'
 };
 
 
@@ -226,6 +227,8 @@ public:
 			.End()
 			.AddGroup(B_HORIZONTAL)
 				.Add(fStatus)
+				.Add(new BButton("Buttons and scroll bars" B_UTF8_ELLIPSIS,
+					new BMessage(kMsgShapeWindow)))
 				.Add(new BButton("About ControlEditor", new BMessage(kMsgAbout)))
 				.Add(new BButton("Revert", new BMessage(kMsgRevert)))
 				.Add(new BButton("Apply to system", new BMessage(kMsgApply)))
@@ -312,6 +315,45 @@ public:
 			case kMsgDrawScroll:
 				_Draw(kDrawScroll);
 				break;
+			case kMsgShapeWindow:
+			{
+				_CloseShapeWindow();
+				BWindow* window = new ShapeWindow(fTheme, BMessenger(this), Frame());
+				fShapeWindow = BMessenger(window);
+				window->Show();
+				break;
+			}
+			case kMsgDrawCorner:
+			case kMsgDrawGrip:
+				_Draw(message->what == kMsgDrawGrip ? kDrawGrip : kDrawCorner);
+				break;
+			case kMsgShapeColor:
+			{
+				const void* data;
+				ssize_t size;
+				int32 which = message->GetInt32("which", -1);
+				if (which >= 0 && which < kShapeColors
+					&& message->FindData("color", B_RGB_COLOR_TYPE, &data, &size) == B_OK) {
+					ShapeColorOf(fTheme, which) = *(const rgb_color*)data;
+					_ShowColor();
+					fPreview->Update(fTheme);
+				}
+				break;
+			}
+			case kMsgShapesChanged:
+			{
+				const void* data;
+				ssize_t size;
+				if (message->FindData("shade", B_RAW_TYPE, &data, &size) == B_OK
+					&& size == sizeof(fTheme.shade)) {
+					memcpy(fTheme.shade, data, size);
+				}
+				fTheme.buttonStyle = message->GetInt32("button", kBodyFlat);
+				fTheme.scrollStyle = message->GetInt32("scroll", kBodyFlat);
+				fTheme.thumbFill = message->GetFloat("fill", 0.7f);
+				fPreview->Update(fTheme);
+				break;
+			}
 			case kMsgMarkChanged:
 			{
 				const void* data;
@@ -326,6 +368,12 @@ public:
 						fTheme.radioMark = mark;
 						fTheme.radioStyle = kRadioCustom;
 						fRadio->ItemAt(kRadioCustom)->SetMarked(true);
+						break;
+					case kDrawCorner:
+						fTheme.cornerMark = mark;
+						break;
+					case kDrawGrip:
+						fTheme.gripMark = mark;
 						break;
 					case kDrawScroll:
 						fTheme.scrollMark = mark;
@@ -372,12 +420,14 @@ public:
 				break;
 			case kMsgTemplate:
 				_CloseMarkWindow();
+				_CloseShapeWindow();
 				LoadTemplate(message->GetInt32("index", 0), fTheme);
 				_Show();
 				break;
 			case kMsgMockup:
 			{
 				_CloseMarkWindow();
+				_CloseShapeWindow();
 				const char* path;
 				if (message->FindString("path", &path) == B_OK
 					&& LoadTheme(path, fTheme) == B_OK) {
@@ -417,10 +467,18 @@ private:
 		fMarkWindow = BMessenger();
 	}
 
+	void _CloseShapeWindow()
+	{
+		fShapeWindow.SendMessage(B_QUIT_REQUESTED);
+		fShapeWindow = BMessenger();
+	}
+
 	void _Draw(int32 kind)
 	{
 		_CloseMarkWindow();
-		const Mark& mark = kind == kDrawScroll ? fTheme.scrollMark
+		const Mark& mark = kind == kDrawCorner ? fTheme.cornerMark
+			: kind == kDrawGrip ? fTheme.gripMark
+			: kind == kDrawScroll ? fTheme.scrollMark
 			: kind == kDrawArrow ? fTheme.arrowMark
 			: kind == kDrawRadio ? fTheme.radioMark : fTheme.checkMark;
 		BWindow* window = new MarkWindow(mark, kind,
@@ -461,7 +519,21 @@ private:
 	{
 		(fEditForeground ? fTheme.fg : fTheme.bg)[_Role()] = color;
 		_ShowColor();
+		_SendShapeColors();
 		fPreview->Update(fTheme);
+	}
+
+	// the Buttons and scroll bars window shows some of the same colors
+	void _SendShapeColors()
+	{
+		if (!fShapeWindow.IsValid())
+			return;
+		rgb_color colors[kShapeColors];
+		for (int32 i = 0; i < kShapeColors; i++)
+			colors[i] = ShownShapeColor(fTheme, i);
+		BMessage message(kMsgShapeColors);
+		message.AddData("colors", B_RAW_TYPE, colors, sizeof(colors));
+		fShapeWindow.SendMessage(&message);
 	}
 
 	void _ShowColor()
@@ -584,6 +656,7 @@ private:
 	BCheckBox*		fScrollArrows;
 	BCheckBox*		fAnimations[5];
 	BMessenger		fMarkWindow;
+	BMessenger		fShapeWindow;
 	PreviewView*	fPreview;
 	BStringView*	fStatus;
 };
