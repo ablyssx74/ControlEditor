@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 out=$1
-version=$(cat VERSION)-1
+version=$(cat VERSION)-2
 root=$out/deb
 
 rm -rf "$root"

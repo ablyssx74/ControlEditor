@@ -2,6 +2,7 @@
 
 #include <MenuField.h>
 #include <Autolock.h>
+#include <MenuBar.h>
 #include <GradientLinear.h>
 #include <Region.h>
 #include <View.h>
@@ -837,7 +838,19 @@ EditorLook::DrawMenuItemBackground(BView* view, BRect& rect, const BRect& update
 		return;
 	}
 	if (ShouldDraw(view, rect, updateRect)) {
-		_Round(view, rect, 0, fTheme.bg[kMenu]);
+		BMenuBar* bar = dynamic_cast<BMenuBar*>(view);
+		if (bar != NULL && fTheme.gradient > 0) {
+			// around the round corners goes the bar's own shade, as DrawMenuBarBackground
+			// painted it, not a flat block: the whole bar, cut to this item
+			BRect behind = rect;
+			behind.bottom = std::min(behind.bottom, bar->Bounds().bottom - 1);
+			BRegion clip(behind);
+			view->PushState();
+			view->ConstrainClippingRegion(&clip);
+			_Round(view, bar->Bounds(), 0, fTheme.bg[kMenu], fTheme.gradient);
+			view->PopState();
+		} else
+			_Round(view, rect, 0, fTheme.bg[kMenu]);
 		_Round(view, rect.InsetByCopy(2, 0), std::min(fTheme.radius, 6.0f),
 			fTheme.bg[kSelection]);
 	}
