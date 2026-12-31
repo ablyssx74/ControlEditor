@@ -107,6 +107,7 @@ LoadTemplate(int32 index, Theme& theme)
 	theme.scrollStyle = kBodyFlat;
 	theme.thumbFill = 0.7f;
 	memset(theme.shade, 0, sizeof(theme.shade));
+	memset(theme.shadeAcross, 0, sizeof(theme.shadeAcross));
 	theme.cornerMark = EmptyMark();
 	theme.gripMark = EmptyMark();
 	theme.gripColor.set_to(0, 0, 0, 0);
@@ -216,13 +217,14 @@ LoadTheme(const char* path, Theme& theme)
 			result.scrollStyle = (int32)Bounded(value, 0, kBodyStyles - 1);
 		else if (strcmp(line, "thumb.fill") == 0)
 			result.thumbFill = Bounded(value, 0.3f, 1);
-		else if (strcmp(line, "shade") == 0) {
+		else if (strcmp(line, "shade") == 0 || strcmp(line, "shade.across") == 0) {
+			int8* bands = line[5] == '.' ? result.shadeAcross : result.shade;
 			const char* next = value;
 			for (int32 i = 0; i < kShadeRows; i++) {
 				int step = 0, used = 0;
 				if (sscanf(next, " %d%n", &step, &used) != 1)
 					break;
-				result.shade[i] = std::max(-(int)kShadeSteps, std::min(step, (int)kShadeSteps));
+				bands[i] = std::max(-(int)kShadeSteps, std::min(step, (int)kShadeSteps));
 				next += used;
 			}
 		} else if (strcmp(line, "button.corner") == 0)
@@ -313,6 +315,9 @@ SaveTheme(const char* path, const Theme& theme)
 		(int)theme.scrollStyle, theme.thumbFill);
 	for (int32 i = 0; i < kShadeRows; i++)
 		fprintf(file, " %d", theme.shade[i]);
+	fprintf(file, "\nshade.across");
+	for (int32 i = 0; i < kShadeRows; i++)
+		fprintf(file, " %d", theme.shadeAcross[i]);
 	fprintf(file, "\nbutton.corner %s\nthumb.grip %s\nthumb.grip.filled %d\n",
 		MarkText(theme.cornerMark).String(), MarkText(theme.gripMark).String(),
 		(int)theme.gripMark.filled);

@@ -252,7 +252,8 @@ EditorLook::_Round(BView* view, BRect rect, float radius, rgb_color color, float
 
 // The body of a button or scroll thumb: its corners (round, or the drawn one
 // mirrored four times) and its shading (painted, the glossy one, or the theme's
-// gradient). Thumbs that stand upright are shaded from left to right.
+// gradient). Thumbs that stand upright are shaded from left to right. The
+// second bands run the other way and lie over the first, light or dark.
 void
 EditorLook::_Body(BView* view, BRect rect, float radius, rgb_color color, float gradient,
 	int32 style, bool corner, bool across)
@@ -273,8 +274,11 @@ EditorLook::_Body(BView* view, BRect rect, float radius, rgb_color color, float 
 		radius = half;
 	const Mark& edge = fTheme.cornerMark;
 	const bool drawn = corner && edge.count >= 2;
+	bool other = false;
+	for (int32 i = 0; i < kShadeRows; i++)
+		other |= fTheme.shadeAcross[i] != 0;
 	// nothing special: the plain rounded rect
-	if (shade == NULL && !drawn) {
+	if (shade == NULL && !drawn && !other) {
 		_Round(view, rect, radius, color, gradient);
 		return;
 	}
@@ -292,12 +296,36 @@ EditorLook::_Body(BView* view, BRect rect, float radius, rgb_color color, float 
 		paint.AddColor(Mix(color, kWhite, gradient), 0);
 		paint.AddColor(Mix(color, kBlack, gradient * 0.6f), 255);
 	}
+	// white or black, as see-through as the band is strong: the same steps as
+	// above, and what is under them still shows
+	BGradientLinear over;
+	if (other) {
+		over.SetStart(rect.LeftTop());
+		over.SetEnd(across ? rect.LeftBottom() : rect.RightTop());
+		const int8* bands = fTheme.shadeAcross;
+		for (int32 i = 0; i < kShadeRows; i++) {
+			int step = bands[i];
+			// an untouched band fades its neighbor's color out, not through gray
+			int hue = step;
+			for (int32 j = 1; hue == 0 && j < kShadeRows; j++) {
+				hue = i - j >= 0 ? bands[i - j] : 0;
+				if (hue == 0 && i + j < kShadeRows)
+					hue = bands[i + j];
+			}
+			rgb_color ink = hue > 0 ? kWhite : kBlack;
+			ink.alpha = (uint8)(255 * (step > 0 ? step * 0.12f : -step * 0.09f) * color.alpha
+				/ 255);
+			over.AddColor(ink, i * 255.0f / (kShadeRows - 1));
+		}
+	}
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	if (!drawn) {
 		radius = std::max(0.0f, std::min(radius, half));
 		view->FillRoundRect(rect, radius, radius, paint);
+		if (other)
+			view->FillRoundRect(rect, radius, radius, over);
 	} else {
 		float size = std::min(std::max(radius, 5.0f), half);
 		const bool backwards = edge.x[0] > edge.x[edge.count - 1];
@@ -316,6 +344,8 @@ EditorLook::_Body(BView* view, BRect rect, float radius, rgb_color color, float 
 			}
 		}
 		view->FillPolygon(points, count, paint);
+		if (other)
+			view->FillPolygon(points, count, over);
 	}
 	view->PopState();
 }

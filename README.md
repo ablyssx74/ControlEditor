@@ -67,7 +67,7 @@ compiler (x86) keep the stock look. Not covered: fonts, window decorators, icons
   `scroll.filled`). Empty (or cleared), they use the other arrows.
 - "Buttons and scroll bars..." has Flat, Pill and Glossy styles for each (`button.style`, `scroll.style`),
   the thumb's thickness (`thumb.fill`),
-  the colors of the button face and text, scroll thumb, track and grip (`thumb.grip.color`), a grid to paint light and dark bands (`shade`, nine from -4 to 4),
+  the colors of the button face and text, scroll thumb, track and grip (`thumb.grip.color`), grids to paint light and dark bands, top to bottom (`shade`) and left to right over it (`shade.across`), nine each from -4 to 4,
   and two drawings: a button corner, mirrored to all four (`button.corner`), and a grip on the scroll thumb
   (`thumb.grip`).
 - The "Draw..." windows for check mark, radio mark, arrows and scroll bar arrows also set their color

@@ -13,21 +13,25 @@
 #include <math.h>
 #include <string.h>
 
-enum { kMsgStyle = 'styl', kMsgShade = 'shad', kMsgClearShade = 'cshd', kMsgWhich = 'whch',
+enum { kMsgStyle = 'styl', kMsgShade = 'shad', kMsgClearShade = 'cshd',
+	kMsgClearAcross = 'csha', kMsgWhich = 'whch',
 	kMsgPick = 'pick' };
 
 static const float kCell = 14;
 
 
 // One row per band from top to bottom; the further right, the lighter.
+// Sideways: one column per band from left to right; the further up, the lighter.
 class ShadeCanvas : public BView {
 public:
-	ShadeCanvas(int8* shade)
+	ShadeCanvas(int8* shade, bool sideways)
 		:
 		BView("shade", B_WILL_DRAW),
-		fShade(shade), fPainting(false)
+		fShade(shade), fSideways(sideways), fPainting(false)
 	{
-		BSize size((2 * kShadeSteps + 1) * kCell, kShadeRows * kCell);
+		const float levels = (2 * kShadeSteps + 1) * kCell;
+		const float bands = kShadeRows * kCell;
+		BSize size(sideways ? bands : levels, sideways ? levels : bands);
 		SetExplicitMinSize(size);
 		SetExplicitMaxSize(size);
 	}
@@ -40,8 +44,9 @@ public:
 		for (int32 row = 0; row < kShadeRows; row++) {
 			for (int32 column = 0; column <= 2 * kShadeSteps; column++) {
 				int32 level = 128 + (column - kShadeSteps) * 26;
-				BRect cell(column * kCell, row * kCell, (column + 1) * kCell - 2,
-					(row + 1) * kCell - 2);
+				const int32 x = fSideways ? row : column;
+				const int32 y = fSideways ? 2 * kShadeSteps - column : row;
+				BRect cell(x * kCell, y * kCell, (x + 1) * kCell - 2, (y + 1) * kCell - 2);
 				SetHighColor(level, level, level);
 				FillRect(cell);
 				if (fShade[row] == column - kShadeSteps) {
@@ -75,8 +80,9 @@ public:
 private:
 	void _Paint(BPoint where)
 	{
-		int32 row = (int32)floorf(where.y / kCell);
-		int32 step = (int32)floorf(where.x / kCell) - kShadeSteps;
+		int32 row = (int32)floorf((fSideways ? where.x : where.y) / kCell);
+		int32 step = fSideways ? kShadeSteps - (int32)floorf(where.y / kCell)
+			: (int32)floorf(where.x / kCell) - kShadeSteps;
 		if (row < 0 || row >= kShadeRows)
 			return;
 		step = std::max(-kShadeSteps, std::min(kShadeSteps, step));
@@ -88,6 +94,7 @@ private:
 	}
 
 	int8*	fShade;
+	bool	fSideways;
 	bool	fPainting;
 };
 
@@ -142,13 +149,15 @@ ShapeWindow::ShapeWindow(const Theme& theme, BMessenger editor, BRect over)
 	fEditor(editor)
 {
 	memcpy(fShade, theme.shade, sizeof(fShade));
+	memcpy(fShadeAcross, theme.shadeAcross, sizeof(fShadeAcross));
 	fButton = StyleMenu(theme.buttonStyle);
 	fScroll = StyleMenu(theme.scrollStyle);
 	fFill = new BSlider("fill", "Thumb thickness", new BMessage(kMsgStyle), 30, 100,
 		B_HORIZONTAL);
 	fFill->SetModificationMessage(new BMessage(kMsgStyle));
 	fFill->SetValue((int32)(theme.thumbFill * 100 + 0.5f));
-	fCanvas = new ShadeCanvas(fShade);
+	fCanvas = new ShadeCanvas(fShade, false);
+	fAcrossCanvas = new ShadeCanvas(fShadeAcross, true);
 
 	static const char* const kColorNames[] = { "Button face", "Button text", "Scroll thumb",
 		"Scroll track", "Thumb grip" };
@@ -176,12 +185,16 @@ ShapeWindow::ShapeWindow(const Theme& theme, BMessenger editor, BRect over)
 		.Add(new BMenuField("Color:", fWhich))
 		.Add(fPicker)
 		.AddStrut(B_USE_SMALL_SPACING)
-		.Add(new BStringView(NULL, "Shading, top to bottom: right is lighter."))
-		.Add(new BStringView(NULL, "Scroll thumbs use it across their width."))
-		.AddGroup(B_HORIZONTAL)
-			.Add(fCanvas)
-			.Add(new BButton("Clear", new BMessage(kMsgClearShade)))
-		.End();
+		.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+			.Add(new BStringView(NULL, "Top to bottom"), 0, 0)
+			.Add(new BStringView(NULL, "Left to right"), 1, 0)
+			.Add(fCanvas, 0, 1)
+			.Add(fAcrossCanvas, 1, 1)
+			.Add(new BButton("Clear", new BMessage(kMsgClearShade)), 0, 2)
+			.Add(new BButton("Clear", new BMessage(kMsgClearAcross)), 1, 2)
+		.End()
+		.Add(new BStringView(NULL, "Lighter is to the right, or up."))
+		.Add(new BStringView(NULL, "An upright scroll thumb turns both on their side."));
 
 	// beside the editor's middle, over the colors, so the preview stays in view
 	MoveTo(over.left + 20, over.top + 60);
@@ -199,6 +212,11 @@ ShapeWindow::MessageReceived(BMessage* message)
 		case kMsgClearShade:
 			memset(fShade, 0, sizeof(fShade));
 			fCanvas->Invalidate();
+			_Changed();
+			break;
+		case kMsgClearAcross:
+			memset(fShadeAcross, 0, sizeof(fShadeAcross));
+			fAcrossCanvas->Invalidate();
 			_Changed();
 			break;
 		case kMsgWhich:
@@ -253,5 +271,6 @@ ShapeWindow::_Changed()
 	message.AddInt32("scroll", fScroll->IndexOf(fScroll->FindMarked()));
 	message.AddFloat("fill", fFill->Value() / 100.0f);
 	message.AddData("shade", B_RAW_TYPE, fShade, sizeof(fShade));
+	message.AddData("shade.across", B_RAW_TYPE, fShadeAcross, sizeof(fShadeAcross));
 	fEditor.SendMessage(&message);
 }

@@ -20,7 +20,7 @@ enum { kArrowTriangle, kArrowChevron, kArrowCustom, kArrowStyles };
 enum { kDrawCheck, kDrawRadio, kDrawArrow, kDrawScroll, kDrawCorner, kDrawGrip };
 // buttons and scroll bar thumbs
 enum { kBodyFlat, kBodyPill, kBodyGlossy, kBodyStyles };
-// painted shading: bands from top to bottom, each -kShadeSteps (dark) .. kShadeSteps
+// painted shading: bands from top to bottom (and from left to right), each -kShadeSteps (dark) .. kShadeSteps
 static const int32 kShadeRows = 9;
 static const int32 kShadeSteps = 4;
 
@@ -97,6 +97,7 @@ struct Theme {
 	float		arrowShadow;
 	float		scrollShadow;	// scroll bar arrows; below 0: as the arrows
 	Mark		scrollMark;		// scroll bar arrows; empty: like the other arrows
+	int8		shadeAcross[kShadeRows];	// bands the other way, over "shade"; all 0: none
 };
 
 extern const char* const kRoleNames[kRoleCount];

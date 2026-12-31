@@ -35,11 +35,13 @@ private:
 			void			_Changed();
 
 			int8			fShade[kShadeRows];
+			int8			fShadeAcross[kShadeRows];
 			BMessenger		fEditor;
 			BPopUpMenu*		fButton;
 			BPopUpMenu*		fScroll;
 			BSlider*		fFill;
 			BView*			fCanvas;
+			BView*			fAcrossCanvas;
 			BPopUpMenu*		fWhich;
 			BColorControl*	fPicker;
 			rgb_color		fColors[kShapeColors];

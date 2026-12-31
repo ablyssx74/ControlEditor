@@ -348,6 +348,10 @@ public:
 					&& size == sizeof(fTheme.shade)) {
 					memcpy(fTheme.shade, data, size);
 				}
+				if (message->FindData("shade.across", B_RAW_TYPE, &data, &size) == B_OK
+					&& size == sizeof(fTheme.shadeAcross)) {
+					memcpy(fTheme.shadeAcross, data, size);
+				}
 				fTheme.buttonStyle = message->GetInt32("button", kBodyFlat);
 				fTheme.scrollStyle = message->GetInt32("scroll", kBodyFlat);
 				fTheme.thumbFill = message->GetFloat("fill", 0.7f);
