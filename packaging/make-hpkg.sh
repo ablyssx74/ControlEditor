@@ -16,6 +16,9 @@ mkdir -p "$out/hpkg/apps/ControlEditor" "$out/hpkg/data/deskbar/menu/Application
 	"$out/hpkg/documentation/packages/controleditor"
 cp "$out/ControlEditor" "$out/ControlEditorLook" "$out/hpkg/apps/ControlEditor/"
 strip "$out/hpkg/apps/ControlEditor/"*
+# strip drops the resources (icon, signature): put them back
+xres -o "$out/hpkg/apps/ControlEditor/ControlEditor" "$out/ControlEditor.rsrc"
+mimeset -f "$out/hpkg/apps/ControlEditor/ControlEditor"
 ln -s ../../../../apps/ControlEditor/ControlEditor \
 	"$out/hpkg/data/deskbar/menu/Applications/ControlEditor"
 cp README.md LICENSE "$out/hpkg/documentation/packages/controleditor/"

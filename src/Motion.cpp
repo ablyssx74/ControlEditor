@@ -104,6 +104,19 @@ Motion::Change(BView* view, int32 kind, BRect where, bool value, bigtime_t durat
 }
 
 
+bool
+Motion::Changed(BView* view, int32 kind, BRect where, bool value)
+{
+	if (view == NULL || !_Visible(view))
+		return false;
+	bool isNew;
+	State& state = _State(view, kind, where, isNew);
+	bool changed = !isNew && state.value != value;
+	state.value = value;
+	return changed;
+}
+
+
 float
 Motion::Loop(BView* view, int32 kind, BRect where, bigtime_t period)
 {

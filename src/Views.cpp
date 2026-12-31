@@ -2,6 +2,7 @@
 
 #include <Message.h>
 #include <MessageRunner.h>
+#include <Region.h>
 #include <Messenger.h>
 #include <Screen.h>
 #include <ScrollBar.h>
@@ -155,6 +156,16 @@ PreviewView::_Text(BView* view, const char* text, BPoint where, rgb_color color)
 }
 
 
+// What a real check box or radio button lets a mark reach: its view starts at
+// the box's left edge and two pixels above it.
+static void
+_ClipLikeAControl(BView* view, BRect box)
+{
+	BRegion region(BRect(box.left, box.top - 2, box.right + 40, box.bottom + 3));
+	view->ConstrainClippingRegion(&region);
+}
+
+
 void
 PreviewView::_Render()
 {
@@ -236,8 +247,10 @@ PreviewView::_Render()
 	const char* const checkLabels[] = { "Off", "On", "Part", "Locked" };
 	for (int i = 0; i < 4; i++) {
 		r.Set(10 + i * 64, 94, 25 + i * 64, 109);
+		_ClipLikeAControl(v, r);
 		look.DrawCheckBox(v, r, all, panel,
 			i == 0 && touched ? (uint32)BControlLook::B_ACTIVATED : checks[i]);
+		v->ConstrainClippingRegion(NULL);
 		_Text(v, checkLabels[i], BPoint(30 + i * 64, 106), t.fg[kPanel]);
 	}
 	for (int i = 0; i < 3; i++) {
@@ -246,7 +259,9 @@ PreviewView::_Render()
 			: BControlLook::B_ACTIVATED | BControlLook::B_DISABLED);
 		if (playing && i < 2)
 			state = (i == 0) == touched ? (uint32)BControlLook::B_ACTIVATED : 0;
+		_ClipLikeAControl(v, r);
 		look.DrawRadioButton(v, r, all, panel, state);
+		v->ConstrainClippingRegion(NULL);
 		_Text(v, i == 0 ? "One" : (i == 1 ? "Two" : "Three"), BPoint(30 + i * 64, 130),
 			t.fg[kPanel]);
 	}

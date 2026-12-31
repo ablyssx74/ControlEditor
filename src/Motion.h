@@ -27,6 +27,8 @@ public:
 			// How far (0..1) the change to "value" has come.
 			float			Change(BView* view, int32 kind, BRect where, bool value,
 								bigtime_t duration);
+			// Whether "value" differs from the last time it was asked.
+			bool			Changed(BView* view, int32 kind, BRect where, bool value);
 			// Where (0..1) in an endless loop, or -1 when it should not move.
 			float			Loop(BView* view, int32 kind, BRect where, bigtime_t period);
 

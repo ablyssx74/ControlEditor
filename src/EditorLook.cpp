@@ -23,7 +23,8 @@ Mix(rgb_color a, rgb_color b, float amount)
 }
 
 
-enum { kMotionCheck, kMotionRadio, kMotionHover, kMotionPulse, kMotionStripes };
+enum { kMotionCheck, kMotionRadio, kMotionHover, kMotionPulse, kMotionStripes,
+	kMotionCheckSpill, kMotionRadioSpill };
 
 static const rgb_color kWhite = { 255, 255, 255, 255 };
 static const rgb_color kBlack = { 0, 0, 0, 255 };
@@ -155,6 +156,58 @@ EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount)
 }
 
 
+// A soft shadow below a shape that is drawn afterwards.
+void
+EditorLook::_Shadow(BView* view, BRect rect, float radius)
+{
+	if (fTheme.shadow <= 0)
+		return;
+	for (int i = 2; i >= 1; i--) {
+		_Round(view, rect.OffsetByCopy(0, i), radius,
+			(rgb_color){ 0, 0, 0, (uint8)(100 * fTheme.shadow / i) });
+	}
+}
+
+
+// A mark may reach outside its box. Check boxes and radio buttons invalidate only
+// the box when their value changes, so what lies around it is invalidated too,
+// once per change, to draw or clear the rest. It ends where the view does.
+void
+EditorLook::_Spill(BView* view, int32 kind, BRect rect, BRect box, const BRect& updateRect,
+	const Mark& mark, bool shown)
+{
+	{
+		BAutolock lock(fLock);
+		if (!fMotion.Changed(view, kind, rect, shown))
+			return;
+	}
+	float scaleX = box.Width() / kMarkGrid, scaleY = box.Height() / kMarkGrid;
+	BRect around(rect);
+	for (int32 i = 0; i < mark.count; i++) {
+		BPoint point(box.left + mark.x[i] * scaleX, box.top + mark.y[i] * scaleY);
+		around = around | BRect(point, point);
+	}
+	// the pen and the shadow reach a little further
+	around.InsetBy(-4, -4);
+	around = around & view->Bounds();
+	if (around.IsValid() && !updateRect.Contains(around))
+		view->Invalidate(around);
+}
+
+
+// the mark with its shadow, if the theme has shadows
+void
+EditorLook::_Mark(BView* view, const Mark& mark, BRect box, float amount, rgb_color color)
+{
+	if (fTheme.shadow > 0) {
+		view->SetHighColor(0, 0, 0, (uint8)(110 * fTheme.shadow));
+		DrawMark(view, mark, box.OffsetByCopy(1, 1), amount);
+	}
+	view->SetHighColor(color);
+	DrawMark(view, mark, box, amount);
+}
+
+
 // Controls get the theme's color; a color an app chose itself is kept.
 rgb_color
 EditorLook::_Fill(const rgb_color& base) const
@@ -201,6 +254,9 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 {
 	float left, top, right, bottom;
 	Stock::GetFrameInsets(B_BUTTON_FRAME, flags, left, top, right, bottom);
+	// a row is given up to the shadow, also while pressed, so nothing jumps
+	const bool shadowed = fTheme.shadow > 0 && borders == B_ALL_BORDERS
+		&& (flags & B_FLAT) == 0;
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->SetHighColor(background);
@@ -217,7 +273,7 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 			outline.top += std::max(0.0f, top - 1);
 			outline.right -= std::max(0.0f, right - 1);
 			outline.bottom -= std::max(0.0f, bottom - 1);
-			_Round(view, outline, borders == B_ALL_BORDERS ? fTheme.radius : 0, edge);
+			const float radius = borders == B_ALL_BORDERS ? fTheme.radius : 0;
 			if ((flags & B_DEFAULT_BUTTON) != 0) {
 				uint8 glow = 70;
 				if (_Animates(kAnimPulse) && (flags & B_DISABLED) == 0) {
@@ -228,12 +284,18 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 				_Round(view, rect, fTheme.radius + 1,
 					(rgb_color){ edge.red, edge.green, edge.blue, glow });
 			}
+			if (shadowed) {
+				outline.bottom -= 1;
+				if ((flags & (B_ACTIVATED | B_CLICKED | B_DISABLED)) == 0)
+					_Shadow(view, outline, radius);
+			}
+			_Round(view, outline, radius, edge);
 		}
 	}
 	rect.left += left;
 	rect.top += top;
 	rect.right -= right;
-	rect.bottom -= bottom;
+	rect.bottom -= bottom + (shadowed ? 1 : 0);
 }
 
 
@@ -358,6 +420,14 @@ EditorLook::DrawTextControlBorder(BView* view, BRect& rect, const BRect& updateR
 		view->SetHighColor(fTheme.bg[kDocument]);
 		view->StrokeRect(rect.InsetByCopy(1, 1));
 		view->SetDrawingMode(B_OP_ALPHA);
+		if (fTheme.shadow > 0) {
+			// sunk in: the shadow lies along the top
+			for (int i = 1; i <= 2; i++) {
+				view->SetHighColor(0, 0, 0, (uint8)(90 * fTheme.shadow / i));
+				view->StrokeLine(BPoint(rect.left + 2, rect.top + i),
+					BPoint(rect.right - 2, rect.top + i));
+			}
+		}
 		view->SetHighColor(edge);
 		float radius = std::min(fTheme.radius, 4.0f);
 		view->StrokeRoundRect(rect, radius, radius);
@@ -521,6 +591,12 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	}
 
 	BRect box = rect.InsetByCopy(1, 1);
+	const bool custom = fTheme.checkStyle == kCheckCustom;
+	if (custom) {
+		_Spill(view, kMotionCheckSpill, rect, box, updateRect, fTheme.checkMark,
+			on && (flags & B_PARTIALLY_ACTIVATED) == 0);
+	}
+	_Shadow(view, box, radius);
 	_Round(view, box, radius, edge);
 	_Round(view, box.InsetByCopy(1, 1), radius - 1, fill);
 	float drawn = 1;
@@ -535,17 +611,17 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
 		Mark dash = {};
 		ParseMark("3,6 9,6", dash);
-		DrawMark(view, dash, box, drawn);
+		_Mark(view, dash, box, drawn, mark);
 	} else if (fTheme.checkStyle == kCheckBlock) {
 		float inset = box.Width() * (0.5f - 0.23f * drawn);
 		view->FillRoundRect(box.InsetByCopy(inset, inset), radius / 2, radius / 2);
-	} else if (fTheme.checkStyle == kCheckCustom) {
-		DrawMark(view, fTheme.checkMark, box, drawn);
+	} else if (custom) {
+		_Mark(view, fTheme.checkMark, box, drawn, mark);
 	} else {
 		Mark built = {};
 		ParseMark(fTheme.checkStyle == kCheckTick
 			? "3,6 5,9 9,3" : "3,3 9,9 ; 9,3 3,9", built);
-		DrawMark(view, built, box, drawn);
+		_Mark(view, built, box, drawn, mark);
 	}
 	view->PopState();
 }
@@ -577,6 +653,9 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
 	BRect knob = rect.InsetByCopy(1, 1);
+	if (fTheme.radioStyle == kRadioCustom)
+		_Spill(view, kMotionRadioSpill, rect, knob, updateRect, fTheme.radioMark, on);
+	_Shadow(view, knob, knob.Width() / 2);
 	view->SetHighColor(edge);
 	view->FillEllipse(knob);
 	view->SetHighColor(fill);
@@ -595,7 +674,7 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 			view->SetHighColor(fill);
 			view->FillEllipse(dot);
 		} else if (fTheme.radioStyle == kRadioCustom)
-			DrawMark(view, fTheme.radioMark, knob, grown);
+			_Mark(view, fTheme.radioMark, knob, grown, mark);
 		else
 			view->FillEllipse(dot);
 	}
@@ -894,8 +973,13 @@ EditorLook::DrawSliderThumb(BView* view, BRect& rect, const BRect& updateRect,
 	rgb_color fill = fTheme.bg[kControl];
 	if ((flags & B_DISABLED) != 0)
 		fill = Mix(fill, fTheme.bg[kPanel], 0.5f);
-	_Round(view, rect, radius, edge);
-	_Round(view, rect.InsetByCopy(1, 1), radius - 1, fill, fTheme.gradient);
+	BRect thumb(rect);
+	if (fTheme.shadow > 0) {
+		thumb.bottom -= 2;
+		_Shadow(view, thumb, radius);
+	}
+	_Round(view, thumb, radius, edge);
+	_Round(view, thumb.InsetByCopy(1, 1), radius - 1, fill, fTheme.gradient);
 }
 
 

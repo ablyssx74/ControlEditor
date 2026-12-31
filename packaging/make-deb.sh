@@ -11,6 +11,8 @@ mkdir -p "$root/DEBIAN" "$root/system/apps/ControlEditor" \
 	"$root/system/data/deskbar/menu/Applications" "$root/usr/share/doc/controleditor"
 cp "$out/ControlEditor" "$out/ControlEditorLook" "$root/system/apps/ControlEditor/"
 strip "$root/system/apps/ControlEditor/"*
+# strip drops the resources (icon, signature): put them back
+xres -o "$root/system/apps/ControlEditor/ControlEditor" "$out/ControlEditor.rsrc"
 ln -s ../../../../apps/ControlEditor/ControlEditor \
 	"$root/system/data/deskbar/menu/Applications/ControlEditor"
 cp README.md LICENSE "$root/usr/share/doc/controleditor/"

@@ -47,8 +47,12 @@ Animations and drawn marks tested applied on all three (V\OS in a test VM). Not 
   stripes only move in the active window. Measured in a V\OS VM without GPU acceleration, both running:
   program about 0.6% of a CPU, app_server about 2% above idle; minimized: nothing.
   On Haiku hrev60531: program about 1.2%, app_server about 2% above the minimized figure. Not measured on RenkuOS.
-- "Draw check/radio mark" opens a 12x12 grid: up to 32 points, as lines or filled shapes (`check.mark`,
-  `radio.mark` in the theme file). Menu check marks stay stock.
+- "Draw..." beside Check mark / Radio mark opens a grid: up to 32 points, as lines or filled shapes
+  (`check.mark`, `radio.mark` in the theme file). The dashed 12x12 square is the box; points may lie up to
+  6 squares outside. A real check box's view starts at the box's left edge and 2 px above it, so there is
+  room above only a little, up and right the most, and none on the left. Menu check marks stay stock.
+- "Shadows" (`shadow` 0..1, off in the templates): under buttons, menu fields, marks and slider thumbs,
+  inside the top of text fields. Tested applied in a V\OS VM; on Haiku and RenkuOS built and rendered only.
 
 ## License
 MIT, see `LICENSE`.

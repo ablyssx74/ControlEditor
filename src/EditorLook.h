@@ -132,6 +132,11 @@ public:
 
 private:
 			bool			_Off();
+			void			_Shadow(BView* view, BRect rect, float radius);
+			void			_Spill(BView* view, int32 kind, BRect rect, BRect box,
+								const BRect& updateRect, const Mark& mark, bool shown);
+			void			_Mark(BView* view, const Mark& mark, BRect box, float amount,
+								rgb_color color);
 			bool			_Animates(uint32 which) const;
 			float			_Change(BView* view, int32 kind, BRect where, bool value,
 								bigtime_t duration);

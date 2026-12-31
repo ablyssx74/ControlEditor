@@ -23,15 +23,17 @@ enum {
 	kAnimAll = 31
 };
 
-// A mark drawn by the user: points on a grid of 0..kMarkGrid, as lines or, when
-// filled, as shapes.
+// A mark drawn by the user: points on a grid where 0..kMarkGrid is the box, as
+// lines or, when filled, as shapes.
 static const int32 kMarkGrid = 12;
 static const int32 kMarkPoints = 32;
+// how far a mark may reach outside its box, on every side
+static const int32 kMarkOver = 6;
 
 struct Mark {
 	int32	count;
-	uint8	x[kMarkPoints];
-	uint8	y[kMarkPoints];
+	int8	x[kMarkPoints];
+	int8	y[kMarkPoints];
 	uint8	start[kMarkPoints];	// 1 where a new line begins
 	int32	filled;
 
@@ -39,8 +41,9 @@ struct Mark {
 	{
 		if (count >= kMarkPoints)
 			return;
-		x[count] = px < 0 ? 0 : (px > kMarkGrid ? kMarkGrid : px);
-		y[count] = py < 0 ? 0 : (py > kMarkGrid ? kMarkGrid : py);
+		const int low = -kMarkOver, high = kMarkGrid + kMarkOver;
+		x[count] = px < low ? low : (px > high ? high : px);
+		y[count] = py < low ? low : (py > high ? high : py);
 		start[count] = newLine || count == 0;
 		count++;
 	}
@@ -60,6 +63,7 @@ struct Theme {
 	int32		animations;		// kAnim... bits
 	Mark		checkMark;		// used by the custom styles
 	Mark		radioMark;
+	float		shadow;			// 0 none .. 1 strong
 };
 
 extern const char* const kRoleNames[kRoleCount];

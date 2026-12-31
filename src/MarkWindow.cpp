@@ -13,7 +13,8 @@
 enum { kMsgPoint = 'mpnt', kMsgNewLine = 'mnew', kMsgUndo = 'mund', kMsgClear = 'mclr',
 	kMsgFilled = 'mfil' };
 
-static const float kStep = 18;
+static const float kStep = 15;
+static const int32 kSquares = kMarkGrid + 2 * kMarkOver;
 static const float kMargin = 12;
 
 
@@ -24,19 +25,22 @@ public:
 		BView("canvas", B_WILL_DRAW),
 		fMark(mark)
 	{
-		BSize size(kMarkGrid * kStep + 2 * kMargin, kMarkGrid * kStep + 2 * kMargin);
+		BSize size(kSquares * kStep + 2 * kMargin, kSquares * kStep + 2 * kMargin);
 		SetExplicitMinSize(size);
 		SetExplicitMaxSize(size);
 	}
 
 	virtual void Draw(BRect updateRect)
 	{
-		BRect grid(kMargin, kMargin, kMargin + kMarkGrid * kStep,
-			kMargin + kMarkGrid * kStep);
-		SetHighColor(255, 255, 255);
+		BRect grid(kMargin, kMargin, kMargin + kSquares * kStep,
+			kMargin + kSquares * kStep);
+		BRect box = grid.InsetByCopy(kMarkOver * kStep, kMarkOver * kStep);
+		SetHighColor(236, 236, 240);
 		FillRect(Bounds());
-		SetHighColor(215, 215, 222);
-		for (int32 i = 0; i <= kMarkGrid; i++) {
+		SetHighColor(255, 255, 255);
+		FillRect(box);
+		SetHighColor(210, 210, 218);
+		for (int32 i = 0; i <= kSquares; i++) {
 			StrokeLine(BPoint(grid.left + i * kStep, grid.top),
 				BPoint(grid.left + i * kStep, grid.bottom));
 			StrokeLine(BPoint(grid.left, grid.top + i * kStep),
@@ -44,20 +48,34 @@ public:
 		}
 		SetDrawingMode(B_OP_ALPHA);
 		SetHighColor(40, 90, 200, 170);
-		EditorLook::DrawMark(this, *fMark, grid, 1);
+		EditorLook::DrawMark(this, *fMark, box, 1);
 		SetDrawingMode(B_OP_COPY);
+
+		// the bounds of the check box or radio button, dashed
+		SetHighColor(200, 40, 40);
+		SetPenSize(2);
+		for (float at = 0; at < box.Width(); at += 10) {
+			float end = std::min(at + 5, box.Width());
+			StrokeLine(BPoint(box.left + at, box.top), BPoint(box.left + end, box.top));
+			StrokeLine(BPoint(box.left + at, box.bottom),
+				BPoint(box.left + end, box.bottom));
+			StrokeLine(BPoint(box.left, box.top + at), BPoint(box.left, box.top + end));
+			StrokeLine(BPoint(box.right, box.top + at), BPoint(box.right, box.top + end));
+		}
+		SetPenSize(1);
+
 		SetHighColor(20, 30, 60);
 		for (int32 i = 0; i < fMark->count; i++) {
-			FillEllipse(BPoint(grid.left + fMark->x[i] * kStep,
-				grid.top + fMark->y[i] * kStep), 3, 3);
+			FillEllipse(BPoint(box.left + fMark->x[i] * kStep,
+				box.top + fMark->y[i] * kStep), 3, 3);
 		}
 	}
 
 	virtual void MouseDown(BPoint where)
 	{
 		BMessage message(kMsgPoint);
-		message.AddInt32("x", (int32)roundf((where.x - kMargin) / kStep));
-		message.AddInt32("y", (int32)roundf((where.y - kMargin) / kStep));
+		message.AddInt32("x", (int32)roundf((where.x - kMargin) / kStep) - kMarkOver);
+		message.AddInt32("y", (int32)roundf((where.y - kMargin) / kStep) - kMarkOver);
 		Window()->PostMessage(&message);
 	}
 
@@ -83,7 +101,9 @@ MarkWindow::MarkWindow(const Mark& mark, bool radio, BMessenger editor, BRect ov
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
-		.Add(new BStringView(NULL, "Click the grid to add points."))
+		.Add(new BStringView(NULL, "Click to add points. Dashed line: the box."))
+		.Add(new BStringView(NULL, "Outside it there is most room up and right;"))
+		.Add(new BStringView(NULL, "programs usually cut off the left side."))
 		.Add(fCanvas)
 		.Add(fFilled)
 		.AddGroup(B_HORIZONTAL)

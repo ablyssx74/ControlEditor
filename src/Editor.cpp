@@ -117,6 +117,7 @@ public:
 		fName = new BTextControl("name", "Name:", "", NULL);
 		fRadius = _Slider("radius", "Roundness", kMsgShape, 0, 12);
 		fGradient = _Slider("gradient", "Gradient", kMsgShape, 0, 40);
+		fShadow = _Slider("shadow", "Shadows", kMsgShape, 0, 100);
 		fScrollWidth = _Slider("width", "Scroll bar width", kMsgShape, 8, 24);
 		const char* const checks[] = { "Tick", "Cross", "Block", "Your own" };
 		const char* const radios[] = { "Dot", "Square", "Ring", "Your own" };
@@ -180,13 +181,18 @@ public:
 				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0)
 					.Add(fRadius)
 					.Add(fGradient)
+					.Add(fShadow)
 					.Add(fScrollWidth)
-					.Add(new BMenuField("Check mark:", fCheck))
-					.Add(new BButton("Draw check mark" B_UTF8_ELLIPSIS,
-						new BMessage(kMsgDrawCheck)))
-					.Add(new BMenuField("Radio mark:", fRadio))
-					.Add(new BButton("Draw radio mark" B_UTF8_ELLIPSIS,
-						new BMessage(kMsgDrawRadio)))
+					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+						.Add(new BMenuField("Check mark:", fCheck))
+						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+							new BMessage(kMsgDrawCheck)))
+					.End()
+					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+						.Add(new BMenuField("Radio mark:", fRadio))
+						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+							new BMessage(kMsgDrawRadio)))
+					.End()
 					.Add(new BMenuField("Arrows:", fArrow))
 					.Add(fScrollArrows)
 					.AddStrut(B_USE_SMALL_SPACING)
@@ -272,6 +278,7 @@ public:
 			case kMsgShape:
 				fTheme.radius = fRadius->Value();
 				fTheme.gradient = fGradient->Value() / 100.0f;
+				fTheme.shadow = fShadow->Value() / 100.0f;
 				fTheme.scrollWidth = fScrollWidth->Value();
 				fTheme.checkStyle = fCheck->FindMarkedIndex();
 				fTheme.radioStyle = fRadio->FindMarkedIndex();
@@ -422,6 +429,7 @@ private:
 		fName->SetText(fTheme.name);
 		fRadius->SetValue((int32)fTheme.radius);
 		fGradient->SetValue((int32)(fTheme.gradient * 100 + 0.5f));
+		fShadow->SetValue((int32)(fTheme.shadow * 100 + 0.5f));
 		fScrollWidth->SetValue((int32)fTheme.scrollWidth);
 		fCheck->ItemAt(fTheme.checkStyle)->SetMarked(true);
 		fRadio->ItemAt(fTheme.radioStyle)->SetMarked(true);
@@ -492,8 +500,7 @@ private:
 	{
 		BAlert* alert = new BAlert("apply",
 			"Apply this look to the whole system?\n\n"
-			"Colors change now. Controls change in programs you start from now on\n"
-			"(RenkuOS also switches the ones already running).\n"
+			"Colors change now. Controls change in programs you start from now on.\n"
 			"Revert puts back what you had. From a Terminal: ControlEditor --revert",
 			"Cancel", "Apply");
 		alert->SetShortcut(0, B_ESCAPE);
@@ -517,6 +524,7 @@ private:
 	BTextControl*	fName;
 	BSlider*		fRadius;
 	BSlider*		fGradient;
+	BSlider*		fShadow;
 	BSlider*		fScrollWidth;
 	BPopUpMenu*		fCheck;
 	BPopUpMenu*		fRadio;

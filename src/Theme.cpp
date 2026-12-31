@@ -89,6 +89,7 @@ LoadTemplate(int32 index, Theme& theme)
 	}
 	theme.radius = t.radius;
 	theme.gradient = t.gradient;
+	theme.shadow = 0;
 	theme.scrollWidth = t.scrollWidth;
 	theme.checkStyle = t.check;
 	theme.radioStyle = t.radio;
@@ -183,6 +184,8 @@ LoadTheme(const char* path, Theme& theme)
 			result.radius = Bounded(value, 0, 12);
 		else if (strcmp(line, "gradient") == 0)
 			result.gradient = Bounded(value, 0, 0.4f);
+		else if (strcmp(line, "shadow") == 0)
+			result.shadow = Bounded(value, 0, 1);
 		else if (strcmp(line, "scroll.width") == 0)
 			result.scrollWidth = (int)Bounded(value, 8, 24);
 		else if (strcmp(line, "scroll.arrows") == 0)
@@ -248,6 +251,7 @@ SaveTheme(const char* path, const Theme& theme)
 	fprintf(file, "check.style %d\nradio.style %d\narrow.style %d\n", (int)theme.checkStyle,
 		(int)theme.radioStyle, (int)theme.arrowStyle);
 
+	fprintf(file, "shadow %g\n", theme.shadow);
 	fprintf(file, "animations %d\n", (int)theme.animations);
 	fprintf(file, "check.mark %s\ncheck.filled %d\n", MarkText(theme.checkMark).String(),
 		(int)theme.checkMark.filled);
