@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "Apply.h"
+#include "CompareWindow.h"
 #include "MarkWindow.h"
 #include "ShapeWindow.h"
 #include "Theme.h"
@@ -44,7 +45,9 @@ enum {
 	kMsgShape = 'shap', kMsgZoom = 'zoom', kMsgTemplate = 'tmpl', kMsgMockup = 'mock',
 	kMsgSave = 'save', kMsgApply = 'aply', kMsgRevert = 'rvrt', kMsgDrawCheck = 'dchk',
 	kMsgDrawRadio = 'drad', kMsgDrawArrow = 'darr',
-	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgShapeWindow = 'shwn', kMsgPlay = 'play'
+	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgShapeWindow = 'shwn', kMsgPlay = 'play',
+	kMsgCompare = 'cmpw',
+	kMsgDelete = 'delm'
 };
 
 
@@ -85,7 +88,8 @@ public:
 		:
 		BWindow(BRect(80, 80, 980, 640), "ControlEditor", B_TITLED_WINDOW,
 			B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE | B_ASYNCHRONOUS_CONTROLS),
-		fEditForeground(false)
+		fEditForeground(false),
+		fZoom(1)
 	{
 		LoadTemplate(0, fTheme);
 
@@ -98,6 +102,7 @@ public:
 			fTemplates->AddItem(item);
 		}
 		fMockups = new BPopUpMenu("Choose");
+		fDelete = new BButton("Delete", new BMessage(kMsgDelete));
 		_ListMockups();
 
 		fRoles = new BListView("roles");
@@ -121,6 +126,7 @@ public:
 		fGradient = _Slider("gradient", "Gradient", kMsgShape, 0, 40);
 		fShadow = _Slider("shadow", "Shadows", kMsgShape, 0, 100);
 		fScrollWidth = _Slider("width", "Scroll bar width", kMsgShape, 8, 24);
+		fBorderWidth = _Slider("border", "Border width", kMsgShape, 1, 3);
 		const char* const checks[] = { "Tick", "Cross", "Block", "Your own" };
 		const char* const radios[] = { "Dot", "Square", "Ring", "Your own" };
 		const char* const arrows[] = { "Triangle", "Chevron", "Your own" };
@@ -160,6 +166,7 @@ public:
 			.AddGroup(B_HORIZONTAL)
 				.Add(new BMenuField("Template:", fTemplates))
 				.Add(new BMenuField("Mockup:", fMockups))
+				.Add(fDelete)
 				.AddGlue()
 				.Add(fName)
 				.Add(new BButton("Save mockup", new BMessage(kMsgSave)))
@@ -185,6 +192,7 @@ public:
 					.Add(fGradient)
 					.Add(fShadow)
 					.Add(fScrollWidth)
+					.Add(fBorderWidth)
 					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
 						.Add(new BMenuField("Check mark:", fCheck))
 						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
@@ -220,6 +228,8 @@ public:
 					.AddGroup(B_HORIZONTAL)
 						.Add(new BMenuField("Zoom:", zoom))
 						.Add(new BButton("Play animations", new BMessage(kMsgPlay)))
+						.Add(new BButton("Compare" B_UTF8_ELLIPSIS,
+							new BMessage(kMsgCompare)))
 						.AddGlue()
 					.End()
 					.Add(previewScroll)
@@ -293,6 +303,7 @@ public:
 				fTheme.gradient = fGradient->Value() / 100.0f;
 				fTheme.shadow = fShadow->Value() / 100.0f;
 				fTheme.scrollWidth = fScrollWidth->Value();
+				fTheme.borderWidth = fBorderWidth->Value();
 				fTheme.checkStyle = fCheck->FindMarkedIndex();
 				fTheme.radioStyle = fRadio->FindMarkedIndex();
 				fTheme.arrowStyle = fArrow->FindMarkedIndex();
@@ -463,8 +474,19 @@ public:
 				else
 					fPreview->Play();
 				break;
+			case kMsgCompare:
+				if (fCompare.IsValid())
+					fCompare.SendMessage(kMsgCompareFront);
+				else {
+					BWindow* window = new CompareWindow(Frame(), fZoom);
+					fCompare = BMessenger(window);
+					window->Show();
+				}
+				break;
 			case kMsgZoom:
-				fPreview->SetZoom(message->GetInt32("zoom", 1));
+				fZoom = message->GetInt32("zoom", 1);
+				fPreview->SetZoom(fZoom);
+				fCompare.SendMessage(message);
 				break;
 			case kMsgTemplate:
 				_CloseMarkWindow();
@@ -474,6 +496,7 @@ public:
 				break;
 			case kMsgMockup:
 			{
+				fDelete->SetEnabled(true);
 				_CloseMarkWindow();
 				_CloseShapeWindow();
 				const char* path;
@@ -484,6 +507,9 @@ public:
 					fStatus->SetText("That mockup could not be read.");
 				break;
 			}
+			case kMsgDelete:
+				_Delete();
+				break;
 			case kMsgSave:
 				_Save();
 				break;
@@ -495,6 +521,7 @@ public:
 				BString error;
 				fStatus->SetText(RevertTheme(error) == B_OK
 					? "Reverted to what you had before." : error.String());
+				fCompare.SendMessage(kMsgCompareRefresh);
 				break;
 			}
 			default:
@@ -628,6 +655,7 @@ private:
 		fGradient->SetValue((int32)(fTheme.gradient * 100 + 0.5f));
 		fShadow->SetValue((int32)(fTheme.shadow * 100 + 0.5f));
 		fScrollWidth->SetValue((int32)fTheme.scrollWidth);
+		fBorderWidth->SetValue((int32)fTheme.borderWidth);
 		fCheck->ItemAt(fTheme.checkStyle)->SetMarked(true);
 		fRadio->ItemAt(fTheme.radioStyle)->SetMarked(true);
 		fArrow->ItemAt(fTheme.arrowStyle)->SetMarked(true);
@@ -660,6 +688,36 @@ private:
 			fMockups->AddItem(new BMenuItem(name.String(), message));
 		}
 		fMockups->SetTargetForItems(this);
+		// nothing is marked, so there is nothing to delete
+		fDelete->SetEnabled(false);
+	}
+
+	// the mockup the menu shows; what is in the editor stays
+	void _Delete()
+	{
+		BMenuItem* item = fMockups->FindMarked();
+		const char* path;
+		if (item == NULL || item->Message()->FindString("path", &path) != B_OK)
+			return;
+		const BString name(item->Label());
+		BString question;
+		question.SetToFormat("Delete the mockup \"%s\"? This cannot be undone.", name.String());
+		BAlert* alert = new BAlert("delete", question.String(), "Cancel", "Delete", NULL,
+			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		if (alert->Go() != 1)
+			return;
+		BString text;
+		if (BEntry(path).Remove() == B_OK)
+			text.SetToFormat("Deleted mockup \"%s\".", name.String());
+		else
+			text = "The mockup could not be deleted.";
+		fStatus->SetText(text.String());
+		_ListMockups();
+		// the field still shows the old name
+		if (fMockups->Superitem() != NULL)
+			fMockups->Superitem()->SetLabel("Choose");
+		fCompare.SendMessage(kMsgCompareRefresh);
 	}
 
 	void _Save()
@@ -690,7 +748,13 @@ private:
 			text = "The mockup could not be saved.";
 		fStatus->SetText(text.String());
 		_ListMockups();
+		BMenuItem* saved = fMockups->FindItem(name.String());
+		if (saved != NULL) {
+			saved->SetMarked(true);
+			fDelete->SetEnabled(true);
+		}
 		fPreview->Update(fTheme);
+		fCompare.SendMessage(kMsgCompareRefresh);
 	}
 
 	void _Apply()
@@ -706,12 +770,14 @@ private:
 		BString error;
 		fStatus->SetText(ApplyTheme(fTheme, AddOnSource().String(), error) == B_OK
 			? "Applied. Newly started programs use the new controls." : error.String());
+		fCompare.SendMessage(kMsgCompareRefresh);
 	}
 
 	Theme			fTheme;
 	bool			fEditForeground;
 	BPopUpMenu*		fTemplates;
 	BPopUpMenu*		fMockups;
+	BButton*		fDelete;
 	BListView*		fRoles;
 	ColorWell*		fBackground;
 	ColorWell*		fForeground;
@@ -723,6 +789,7 @@ private:
 	BSlider*		fGradient;
 	BSlider*		fShadow;
 	BSlider*		fScrollWidth;
+	BSlider*		fBorderWidth;
 	BPopUpMenu*		fCheck;
 	BPopUpMenu*		fRadio;
 	BPopUpMenu*		fArrow;
@@ -730,6 +797,8 @@ private:
 	BCheckBox*		fAnimations[5];
 	BMessenger		fMarkWindow;
 	BMessenger		fShapeWindow;
+	BMessenger		fCompare;
+	int32			fZoom;
 	PreviewView*	fPreview;
 	BStringView*	fStatus;
 };

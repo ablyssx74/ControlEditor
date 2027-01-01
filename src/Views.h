@@ -22,6 +22,8 @@ public:
 	virtual					~PreviewView();
 
 			void			Update(const Theme& theme);
+			// what programs look like now, instead of a theme from the editor
+			void			ShowCurrent();
 			void			SetZoom(int32 zoom);
 			// shows the theme's animations for a few seconds
 			void			Play();
@@ -45,6 +47,8 @@ private:
 			EditorLook*		fLook;
 			BMessageRunner*	fPlayer;
 			bigtime_t		fTime;		// while playing, else -1
+			bool			fCurrent;	// ShowCurrent()
+			bool			fSystem;	// draw with the system's control look
 };
 
 // A color over a checkerboard, so that transparency shows.

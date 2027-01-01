@@ -351,10 +351,11 @@ EditorLook::_Body(BView* view, BRect rect, float radius, rgb_color color, float 
 }
 
 
-// Leaves rect inset exactly as the stock look does, so layouts do not move.
+// Leaves rect inset as the stock look does, so layouts do not move. A thicker
+// border takes its "thicker" pixels from the inside.
 void
 EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
-	const rgb_color& background, uint32 flags, uint32 borders)
+	const rgb_color& background, uint32 flags, uint32 borders, float thicker)
 {
 	float left, top, right, bottom;
 	Stock::GetFrameInsets(B_BUTTON_FRAME, flags, left, top, right, bottom);
@@ -406,6 +407,15 @@ EditorLook::_Frame(BView* view, BRect& rect, const BRect& updateRect,
 	rect.top += top;
 	rect.right -= right;
 	rect.bottom -= bottom + (shadowed ? 1 : 0);
+	// not on the sides that join a neighbor
+	if ((borders & B_LEFT_BORDER) != 0)
+		rect.left += thicker;
+	if ((borders & B_TOP_BORDER) != 0)
+		rect.top += thicker;
+	if ((borders & B_RIGHT_BORDER) != 0)
+		rect.right -= thicker;
+	if ((borders & B_BOTTOM_BORDER) != 0)
+		rect.bottom -= thicker;
 }
 
 
@@ -432,7 +442,8 @@ EditorLook::_Face(BView* view, BRect& rect, const BRect& updateRect, const rgb_c
 	if ((flags & B_DISABLED) != 0)
 		fill = Mix(fill, fTheme.bg[kPanel], 0.5f);
 	const bool whole = borders == B_ALL_BORDERS;
-	_Body(view, rect, whole ? fTheme.radius - 1 : 0, fill, fTheme.gradient,
+	_Body(view, rect, whole ? std::max(0.0f, fTheme.radius - fTheme.borderWidth) : 0, fill,
+		fTheme.gradient,
 		whole ? fTheme.buttonStyle : kBodyFlat, whole);
 }
 
@@ -445,7 +456,7 @@ EditorLook::DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect,
 		Stock::DrawButtonFrame(view, rect, updateRect, base, background, flags, borders);
 		return;
 	}
-	_Frame(view, rect, updateRect, background, flags, borders);
+	_Frame(view, rect, updateRect, background, flags, borders, fTheme.borderWidth - 1);
 }
 
 
@@ -457,7 +468,7 @@ EditorLook::DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect, f
 		Stock::DrawButtonFrame(view, rect, updateRect, radius, base, background, flags, borders);
 		return;
 	}
-	_Frame(view, rect, updateRect, background, flags, borders);
+	_Frame(view, rect, updateRect, background, flags, borders, fTheme.borderWidth - 1);
 }
 
 
@@ -471,7 +482,7 @@ EditorLook::DrawButtonFrame(BView* view, BRect& rect, const BRect& updateRect,
 			leftBottomRadius, rightBottomRadius, base, background, flags, borders);
 		return;
 	}
-	_Frame(view, rect, updateRect, background, flags, borders);
+	_Frame(view, rect, updateRect, background, flags, borders, fTheme.borderWidth - 1);
 }
 
 
@@ -543,6 +554,11 @@ EditorLook::DrawTextControlBorder(BView* view, BRect& rect, const BRect& updateR
 		view->SetHighColor(edge);
 		float radius = std::min(fTheme.radius, 4.0f);
 		view->StrokeRoundRect(rect, radius, radius);
+		// the text inside starts 2 pixels in, so there is room for one more only
+		if (fTheme.borderWidth > 1) {
+			radius = std::max(0.0f, radius - 1);
+			view->StrokeRoundRect(rect.InsetByCopy(1, 1), radius, radius);
+		}
 		view->PopState();
 	}
 	rect.InsetBy(2, 2);
@@ -572,7 +588,7 @@ EditorLook::_Field(BView* view, BRect& rect, const BRect& updateRect, const rgb_
 	// outlined here: the field's inner view covers most of the frame
 	_Body(view, rect, fTheme.buttonStyle == kBodyPill ? rect.Height() / 2 : fTheme.radius - 1,
 		(flags & B_FOCUSED) != 0 ? fTheme.bg[kAccent] : fTheme.bg[kBorder], 0, kBodyFlat, true);
-	BRect face = rect.InsetByCopy(1, 1);
+	BRect face = rect.InsetByCopy(fTheme.borderWidth, fTheme.borderWidth);
 	_Face(view, face, updateRect, base, flags, B_ALL_BORDERS);
 	if (!popupIndicator)
 		return;

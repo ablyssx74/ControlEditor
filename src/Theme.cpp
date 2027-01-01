@@ -5,6 +5,7 @@
 #include <Path.h>
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,7 @@ LoadTemplate(int32 index, Theme& theme)
 	theme.radius = t.radius;
 	theme.gradient = t.gradient;
 	theme.shadow = 0;
+	theme.borderWidth = 1;
 	theme.scrollWidth = t.scrollWidth;
 	theme.checkStyle = t.check;
 	theme.radioStyle = t.radio;
@@ -197,6 +199,8 @@ LoadTheme(const char* path, Theme& theme)
 			result.gradient = Bounded(value, 0, 0.4f);
 		else if (strcmp(line, "shadow") == 0)
 			result.shadow = Bounded(value, 0, 1);
+		else if (strcmp(line, "border.width") == 0)
+			result.borderWidth = roundf(Bounded(value, 1, 3));
 		else if (strcmp(line, "scroll.width") == 0)
 			result.scrollWidth = (int)Bounded(value, 8, 24);
 		else if (strcmp(line, "scroll.arrows") == 0)
@@ -310,7 +314,7 @@ SaveTheme(const char* path, const Theme& theme)
 	fprintf(file, "check.style %d\nradio.style %d\narrow.style %d\n", (int)theme.checkStyle,
 		(int)theme.radioStyle, (int)theme.arrowStyle);
 
-	fprintf(file, "shadow %g\n", theme.shadow);
+	fprintf(file, "shadow %g\nborder.width %g\n", theme.shadow, theme.borderWidth);
 	fprintf(file, "button.style %d\nscroll.style %d\nthumb.fill %g\nshade", (int)theme.buttonStyle,
 		(int)theme.scrollStyle, theme.thumbFill);
 	for (int32 i = 0; i < kShadeRows; i++)

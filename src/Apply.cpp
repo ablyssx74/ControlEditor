@@ -1,5 +1,6 @@
 #include "Apply.h"
 
+#include <ControlLook.h>
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -188,4 +189,25 @@ RevertTheme(BString& error)
 	}
 	unlink(path.String());
 	return B_OK;
+}
+
+
+bool
+CurrentTheme(Theme& theme)
+{
+	BString look;
+	BPrivate::get_control_look(look);
+	if (look.EndsWith("/ControlEditorLook") && access(SettingsPath("off").String(), F_OK) != 0
+		&& LoadTheme(SettingsPath("active.theme").String(), theme) == B_OK) {
+		return true;
+	}
+
+	LoadTemplate(0, theme);
+	strlcpy(theme.name, "Currently applied", sizeof(theme.name));
+	for (int32 i = 0; i < kColorCount; i++) {
+		rgb_color* colors = kColors[i].foreground ? theme.fg : theme.bg;
+		colors[kColors[i].role] = ui_color(kColors[i].which);
+	}
+	theme.scrollWidth = be_control_look->GetScrollBarWidth();
+	return false;
 }

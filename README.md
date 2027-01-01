@@ -2,7 +2,9 @@
 
 Make your own control look for Haiku, RenkuOS and V\OS without touching core system libraries: colors,
 shapes, gradients, shadows, check and radio marks, arrows, buttons, scroll bars and small animations.
-Start from a template, see it in the preview, save it as a mockup and apply it when you like it.
+Start from a template, see it in the preview, save it as a mockup (Delete removes the one chosen) and apply it when you like it.
+"Compare..." opens a second preview beside it: what is applied now, a template or a saved mockup.
+Buttons, text fields and pop-up menus can have a border 1 to 3 pixels wide.
 
 ## Install
 Use the Ablyss Package Manager, or take the package for your system from the releases:

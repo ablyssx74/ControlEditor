@@ -149,7 +149,7 @@ private:
 			void			_Body(BView* view, BRect rect, float radius, rgb_color color,
 								float gradient, int32 style, bool corner, bool across = false);
 			void			_Frame(BView* view, BRect& rect, const BRect& updateRect,
-								const rgb_color& background, uint32 flags, uint32 borders);
+								const rgb_color& background, uint32 flags, uint32 borders, float thicker = 0);
 			void			_Face(BView* view, BRect& rect, const BRect& updateRect,
 								const rgb_color& base, uint32 flags, uint32 borders);
 			void			_Field(BView* view, BRect& rect, const BRect& updateRect,

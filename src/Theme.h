@@ -98,6 +98,7 @@ struct Theme {
 	float		scrollShadow;	// scroll bar arrows; below 0: as the arrows
 	Mark		scrollMark;		// scroll bar arrows; empty: like the other arrows
 	int8		shadeAcross[kShadeRows];	// bands the other way, over "shade"; all 0: none
+	float		borderWidth;	// 1..3, of buttons, text fields and pop-up menus
 };
 
 extern const char* const kRoleNames[kRoleCount];
