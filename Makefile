@@ -18,11 +18,11 @@ ifdef VOS
 # V\OS keeps its headers in the source tree
 CXXFLAGS += $(VOS_FLAGS) -I$(VOS)/headers/private/interface
 LOOK_LIBS = -L/system/lib -lbe -lroot
-APP_LIBS = -L/system/lib -lbe -lroot -ltranslation
+APP_LIBS = -L/system/lib -lbe -lroot -ltranslation -ltracker
 else
 CXXFLAGS += -I/boot/system/develop/headers/private/interface
 LOOK_LIBS = -lbe
-APP_LIBS = -lbe -ltranslation
+APP_LIBS = -lbe -ltranslation -ltracker
 endif
 
 all: $(OUT)/ControlEditor $(OUT)/ControlEditorLook

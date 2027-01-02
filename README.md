@@ -3,6 +3,7 @@
 Make your own control look for Haiku, RenkuOS and V\OS without touching core system libraries: colors,
 shapes, gradients, shadows, check and radio marks, arrows, buttons, scroll bars and small animations.
 Start from a template, see it in the preview, save it as a mockup (Delete removes the one chosen) and apply it when you like it.
+"Export..." writes the look you see to a file to pass on; "Import..." adds such a file to your mockups.
 "Compare..." opens a second preview beside it: what is applied now, a template or a saved mockup.
 Buttons, text fields and pop-up menus can have a border 1 to 3 pixels wide.
 

@@ -25,6 +25,7 @@
 #include <TranslatorRoster.h>
 #include <BitmapStream.h>
 #include <File.h>
+#include <FilePanel.h>
 #include <Path.h>
 #include <Window.h>
 
@@ -48,7 +49,7 @@ enum {
 	kMsgDrawRadio = 'drad', kMsgDrawArrow = 'darr',
 	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgShapeWindow = 'shwn', kMsgPlay = 'play',
 	kMsgCompare = 'cmpw',
-	kMsgDelete = 'delm'
+	kMsgDelete = 'delm', kMsgImport = 'impt', kMsgExport = 'expt'
 };
 
 
@@ -90,7 +91,9 @@ public:
 		BWindow(BRect(80, 80, 980, 640), "ControlEditor", B_TITLED_WINDOW,
 			B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE | B_ASYNCHRONOUS_CONTROLS),
 		fEditForeground(false),
-		fZoom(1)
+		fZoom(1),
+		fImportPanel(NULL),
+		fExportPanel(NULL)
 	{
 		LoadTemplate(0, fTheme);
 
@@ -123,6 +126,9 @@ public:
 		fHex = new BTextControl("hex", "Hex:", "", new BMessage(kMsgHex));
 
 		fName = new BTextControl("name", "Name:", "", NULL);
+		// room for a template's name, however many buttons share the row
+		fName->TextView()->SetExplicitMinSize(BSize(
+			be_plain_font->StringWidth("Glass Harbor (2)"), B_SIZE_UNSET));
 		fRadius = _Slider("radius", "Roundness", kMsgShape, 0, 12);
 		fGradient = _Slider("gradient", "Gradient", kMsgShape, 0, 40);
 		fShadow = _Slider("shadow", "Shadows", kMsgShape, 0, 100);
@@ -168,6 +174,8 @@ public:
 				.Add(new BMenuField("Template:", fTemplates))
 				.Add(new BMenuField("Mockup:", fMockups))
 				.Add(fDelete)
+				.Add(new BButton("Import" B_UTF8_ELLIPSIS, new BMessage(kMsgImport)))
+				.Add(new BButton("Export" B_UTF8_ELLIPSIS, new BMessage(kMsgExport)))
 				.AddGlue()
 				.Add(fName)
 				.Add(new BButton("Save mockup", new BMessage(kMsgSave)))
@@ -247,6 +255,12 @@ public:
 
 		fRoles->Select(0);
 		_Show();
+	}
+
+	virtual ~EditorWindow()
+	{
+		delete fImportPanel;
+		delete fExportPanel;
 	}
 
 	virtual void MessageReceived(BMessage* message)
@@ -508,6 +522,18 @@ public:
 					fStatus->SetText("That mockup could not be read.");
 				break;
 			}
+			case kMsgImport:
+				_ShowImport();
+				break;
+			case kMsgExport:
+				_ShowExport();
+				break;
+			case B_REFS_RECEIVED:
+				_Import(message);
+				break;
+			case B_SAVE_REQUESTED:
+				_Export(message);
+				break;
 			case kMsgDelete:
 				_Delete();
 				break;
@@ -758,6 +784,126 @@ private:
 		fCompare.SendMessage(kMsgCompareRefresh);
 	}
 
+	void _ShowImport()
+	{
+		if (fImportPanel == NULL) {
+			BMessenger target(this);
+			fImportPanel = new BFilePanel(B_OPEN_PANEL, &target, NULL, B_FILE_NODE, false);
+			fImportPanel->Window()->SetTitle("ControlEditor: Import a mockup");
+		}
+		fImportPanel->Show();
+	}
+
+	void _ShowExport()
+	{
+		if (fExportPanel == NULL) {
+			BMessenger target(this);
+			fExportPanel = new BFilePanel(B_SAVE_PANEL, &target, NULL, B_FILE_NODE, false);
+			fExportPanel->Window()->SetTitle("ControlEditor: Export this look");
+		}
+		BString name(fName->Text());
+		name.Trim();
+		name.ReplaceAll("/", "-");
+		if (name.IsEmpty())
+			name = "My look";
+		name << ".theme";
+		fExportPanel->SetSaveText(name.String());
+		fExportPanel->Show();
+	}
+
+	// a theme file from somewhere else becomes a mockup of the same name
+	void _Import(BMessage* message)
+	{
+		entry_ref ref;
+		if (message->FindRef("refs", &ref) != B_OK)
+			return;
+		BPath source(&ref);
+		Theme theme;
+		if (source.InitCheck() != B_OK || LoadTheme(source.Path(), theme) != B_OK) {
+			fStatus->SetText("That is not a ControlEditor theme file.");
+			return;
+		}
+		BString name(ref.name);
+		if (name.EndsWith(".theme"))
+			name.Truncate(name.Length() - 6);
+		// a leading dot would hide it
+		while (name.StartsWith("."))
+			name.Remove(0, 1);
+		if (name.IsEmpty())
+			name = "Imported";
+		strlcpy(theme.name, name.String(), sizeof(theme.name));
+		BString folder = SettingsPath("mockups");
+		create_directory(folder.String(), 0755);
+		BString path(folder);
+		path << "/" << name << ".theme";
+		if (BEntry(path.String()).Exists() && !(BPath(path.String()) == source)) {
+			BString question;
+			question.SetToFormat("Replace your mockup \"%s\" with the imported one?",
+				name.String());
+			BAlert* alert = new BAlert("replace", question.String(), "Cancel", "Replace");
+			alert->SetShortcut(0, B_ESCAPE);
+			if (alert->Go() != 1)
+				return;
+		}
+		if (SaveTheme(path.String(), theme) != B_OK) {
+			fStatus->SetText("The mockup could not be saved.");
+			return;
+		}
+		_CloseMarkWindow();
+		_CloseShapeWindow();
+		fTheme = theme;
+		_Show();
+		_ListMockups();
+		BMenuItem* added = fMockups->FindItem(name.String());
+		if (added != NULL) {
+			added->SetMarked(true);
+			fDelete->SetEnabled(true);
+		}
+		BString text;
+		text.SetToFormat("Imported mockup \"%s\".", name.String());
+		fStatus->SetText(text.String());
+		fCompare.SendMessage(kMsgCompareRefresh);
+	}
+
+	// what the editor shows, saved or not
+	void _Export(BMessage* message)
+	{
+		entry_ref directory;
+		const char* leaf;
+		if (message->FindRef("directory", &directory) != B_OK
+			|| message->FindString("name", &leaf) != B_OK) {
+			return;
+		}
+		BString name(leaf);
+		const bool ending = name.EndsWith(".theme");
+		if (ending)
+			name.Truncate(name.Length() - 6);
+		BPath path(&directory);
+		BString file(name);
+		file << ".theme";
+		if (path.InitCheck() != B_OK || path.Append(file.String()) != B_OK) {
+			fStatus->SetText("The theme could not be exported.");
+			return;
+		}
+		// the panel asked about the name as typed, not about the one with the ending
+		if (!ending && BEntry(path.Path()).Exists()) {
+			BString question;
+			question.SetToFormat("Replace \"%s\"?", file.String());
+			BAlert* alert = new BAlert("replace", question.String(), "Cancel", "Replace");
+			alert->SetShortcut(0, B_ESCAPE);
+			if (alert->Go() != 1)
+				return;
+		}
+		Theme theme = fTheme;
+		strlcpy(theme.name, name.String(), sizeof(theme.name));
+		BString text;
+		if (SaveTheme(path.Path(), theme) == B_OK)
+			text.SetToFormat("Exported to %s", path.Path());
+		else
+			text = "The theme could not be exported.";
+		fStatus->SetText(text.String());
+	}
+
 	void _Apply()
 	{
 		BAlert* alert = new BAlert("apply",
@@ -802,6 +948,8 @@ private:
 	int32			fZoom;
 	PreviewView*	fPreview;
 	BStringView*	fStatus;
+	BFilePanel*		fImportPanel;
+	BFilePanel*		fExportPanel;
 };
 
 
