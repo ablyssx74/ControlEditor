@@ -103,6 +103,11 @@ EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount, flo
 {
 	if (mark.count == 0 || amount <= 0)
 		return;
+	// The box covers its last row and column of pixels too, and the points must
+	// not be rounded to whole ones: either puts a mark off the middle, by up to
+	// a pixel, differently at every size.
+	box.right++;
+	box.bottom++;
 	float scaleX = box.Width() / kMarkGrid, scaleY = box.Height() / kMarkGrid;
 	BPoint points[kMarkPoints];
 	for (int32 i = 0; i < mark.count; i++) {
@@ -115,7 +120,9 @@ EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount, flo
 	}
 
 	view->PushState();
-	view->SetPenSize(pen > 0 ? pen : std::max(2.0f, floorf(box.Width() / 6)));
+	const uint32 flags = view->Flags();
+	view->SetFlags(flags | B_SUBPIXEL_PRECISE);
+	view->SetPenSize(pen > 0 ? pen : std::max(2.0f, floorf((box.Width() - 1) / 6)));
 	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
 
 	if (mark.filled) {
@@ -154,6 +161,7 @@ EditorLook::DrawMark(BView* view, const Mark& mark, BRect box, float amount, flo
 			left -= length;
 		}
 	}
+	view->SetFlags(flags);
 	view->PopState();
 }
 
@@ -754,7 +762,8 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 		ParseMark("3,6 9,6", dash);
 		_Mark(view, dash, box, drawn, mark, shadow);
 	} else if (fTheme.checkStyle == kCheckBlock) {
-		float inset = box.Width() * (0.5f - 0.23f * drawn);
+		// whole pixels, or the block is not in the middle
+		float inset = floorf(box.Width() * (0.5f - 0.23f * drawn) + 0.5f);
 		if (shadow > 0) {
 			view->SetHighColor(0, 0, 0, (uint8)(110 * shadow));
 			view->FillRoundRect(box.InsetByCopy(inset, inset).OffsetByCopy(1, 1), radius / 2,
@@ -812,7 +821,8 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 		grown = _Change(view, kMotionRadio, rect, on, 180000);
 	if (on) {
 		view->SetHighColor(mark);
-		float inset = knob.Width() * (0.5f - 0.22f * grown);
+		// whole pixels, or the dot is not in the middle
+		float inset = floorf(knob.Width() * (0.5f - 0.22f * grown) + 0.5f);
 		BRect dot = knob.InsetByCopy(inset, inset);
 		const float shadow = fTheme.radioShadow >= 0 ? fTheme.radioShadow : fTheme.shadow;
 		if (shadow > 0
