@@ -17,7 +17,8 @@ enum ce_role {
 enum { kCheckTick, kCheckCross, kCheckBlock, kCheckCustom, kCheckStyles };
 enum { kRadioDot, kRadioSquare, kRadioRing, kRadioCustom, kRadioStyles };
 enum { kArrowTriangle, kArrowChevron, kArrowCustom, kArrowStyles };
-enum { kDrawCheck, kDrawRadio, kDrawArrow, kDrawScroll, kDrawCorner, kDrawGrip };
+enum { kDrawCheck, kDrawRadio, kDrawArrow, kDrawScroll, kDrawCorner, kDrawGrip, kDrawCap };
+enum { kCapsBoth, kCapsLeft, kCapsRight, kCapEnds };
 // buttons and scroll bar thumbs
 enum { kBodyFlat, kBodyPill, kBodyGlossy, kBodyStyles };
 // painted shading: bands from top to bottom (and from left to right), each -kShadeSteps (dark) .. kShadeSteps
@@ -27,7 +28,9 @@ static const int32 kShadeSteps = 4;
 enum {
 	kAnimate = 1,	// the switch for all of them
 	kAnimMarks = 2, kAnimHover = 4, kAnimPulse = 8, kAnimStripes = 16,
-	kAnimAll = 31
+	kAnimRipple = 32, kAnimCapGlow = 64, kAnimTabSlide = 128, kAnimGlint = 256,
+	kAnimBounce = 512, kAnimMenuFade = 1024,
+	kAnimAll = 2047
 };
 
 // A mark drawn by the user: points on a grid where 0..kMarkGrid is the box, as
@@ -99,6 +102,11 @@ struct Theme {
 	Mark		scrollMark;		// scroll bar arrows; empty: like the other arrows
 	int8		shadeAcross[kShadeRows];	// bands the other way, over "shade"; all 0: none
 	float		borderWidth;	// 1..3, of buttons, text fields and pop-up menus
+	float		buttonCaps;		// 0 none .. 8: a block of the accent at each end of a button
+	rgb_color	capColor;		// alpha 0: the accent
+	int32		capEnds;		// kCaps...
+	int32		capFlat;		// no light from the top, no line beside it
+	Mark		capMark;		// the left end's shape, mirrored to the right; empty: a block
 };
 
 extern const char* const kRoleNames[kRoleCount];

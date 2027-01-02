@@ -55,7 +55,9 @@ compiler (x86) keep the stock look. Not covered: fonts, window decorators, icons
 
 ## Animations and your own marks
 - Per theme (`animations` bits): marks draw in, buttons fade on hover, default button pulses, progress
-  bars move. Templates turn on the first two; Blank Slate none. "Play animations" shows them in the preview.
+  bars move, ripple when pressed, end caps glow on hover, tab line slides, default button glints, check
+  marks bounce, menu highlight fades in. Templates turn on the first two; Blank Slate and the Dan0 ones none.
+  "Play animations" shows them in the preview.
 - They redraw by counted BMessageRunner messages (`src/Motion.cpp`), so they stop by themselves. Pulse and
   stripes only move in the active window. Measured in a V\OS VM without GPU acceleration, both running:
   program about 0.6% of a CPU, app_server about 2% above idle; minimized: nothing.
@@ -68,6 +70,8 @@ compiler (x86) keep the stock look. Not covered: fonts, window decorators, icons
   arrow pointing up; it is turned for the other directions. Pop-up fields, submenus and scroll bars use it.
 - "Draw..." beside "Show scroll bar arrows" gives scroll bars their own arrow (`scroll.mark`,
   `scroll.filled`). Empty (or cleared), they use the other arrows.
+- "Button end caps" puts the accent at the ends of buttons: which ends, shaded or flat, and "Draw..." for
+  their own color and shape (`button.caps...`).
 - "Buttons and scroll bars..." has Flat, Pill and Glossy styles for each (`button.style`, `scroll.style`),
   the thumb's thickness (`thumb.fill`),
   the colors of the button face and text, scroll thumb, track and grip (`thumb.grip.color`), grids to paint light and dark bands, top to bottom (`shade`) and left to right over it (`shade.across`), nine each from -4 to 4,

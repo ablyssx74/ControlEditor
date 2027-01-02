@@ -6,6 +6,8 @@
 #include <HaikuControlLook.h>
 #include <Locker.h>
 
+#include <map>
+
 #include "Motion.h"
 #include "Theme.h"
 
@@ -18,7 +20,7 @@ public:
 			void			SetTheme(const Theme& theme) { fTheme = theme; }
 			// the preview's own time, see Motion::SetClock()
 			void			SetClock(bigtime_t now) { fMotion.SetClock(now); }
-			void			ForgetMotion() { fMotion.Forget(); }
+			void			ForgetMotion();
 
 	static	void			DrawMark(BView* view, const Mark& mark, BRect box, float amount,
 								float pen = 0);	// 0: by the size of the box
@@ -139,6 +141,18 @@ private:
 			void			_Mark(BView* view, const Mark& mark, BRect box, float amount,
 								rgb_color color,
 								float shadow);
+			// where the selected tab's line and the selected menu item were, per
+			// view, so that a change can be told and followed
+			struct Slide {
+				BRect		from, to;
+				bool		flip;
+			};
+			typedef std::map<BView*, Slide> Slides;
+
+			float			_Follow(Slides& slides, BView* view, int32 kind, BRect target,
+								bool selected, bigtime_t duration, BRect& now);
+			void			_Ripple(BView* view, BRect rect, uint32 flags);
+			void			_Glint(BView* view, BRect rect);
 			bool			_Animates(uint32 which) const;
 			float			_Change(BView* view, int32 kind, BRect where, bool value,
 								bigtime_t duration);
@@ -156,12 +170,16 @@ private:
 								const rgb_color& base, bool popupIndicator, uint32 flags);
 			void			_Arrow(BView* view, BRect rect, uint32 arrow, rgb_color color,
 								const Mark* own = NULL);
+			void			_Caps(BView* view, BRect rect, float radius, uint32 flags,
+								float glow);
 			void			_Tab(BView* view, BRect& rect, const BRect& updateRect,
 								bool active, uint32 side);
 
 			Theme			fTheme;
 			BLocker			fLock;
 			Motion			fMotion;
+			Slides			fTabs;
+			Slides			fItems;
 			bool			fFollow;	// re-read the applied theme while running
 			bool			fOff;
 			bigtime_t		fChecked;

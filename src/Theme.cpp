@@ -53,6 +53,20 @@ static const Template kTemplates[] = {
 		  { 0xffffd8, 0x000000 }, { 0xffcb00, 0x000000 }, { 0x6698cb, 0xffffff },
 		  { 0x8c8c8c, 0x000000 }, { 0xc8c8c8, 0xf0f0f0 }, { 0xffffff, 0x0000e5 } },
 		3, 0.18f, 14, kCheckCross, kRadioDot, kArrowTriangle, 1 },
+	// the look of the SnakeTracker control look, as far as a theme can say it
+	// (see _LikeSnake() for what does not fit in this table)
+	{ "Dan0 Light",
+		{ { 0xd8d8d8, 0x000000 }, { 0xffffff, 0x000000 }, { 0xebeef5, 0x000000 },
+		  { 0xd1dbf1, 0x000000 }, { 0x466ec8, 0xffffff }, { 0xffffff, 0x000000 },
+		  { 0xffffd8, 0x000000 }, { 0xffcb00, 0x000000 }, { 0x466ec8, 0xffffff },
+		  { 0x8c8c8c, 0x000000 }, { 0xd0d0d0, 0x466ec8 }, { 0x9a9da4, 0x2b447c } },
+		7, 0.16f, 14, kCheckCustom, kRadioDot, kArrowChevron, 0 },
+	{ "Dan0 Dark",
+		{ { 0x2b2b2b, 0xeaeaea }, { 0x1d1d1d, 0xeaeaea }, { 0x3a3c42, 0xf0f0f0 },
+		  { 0x2f3547, 0xeaeaea }, { 0x466ec8, 0xffffff }, { 0x1d1d1d, 0xeaeaea },
+		  { 0x3c3c30, 0xf0f0f0 }, { 0x3d3f46, 0xf0f0f0 }, { 0x466ec8, 0xffffff },
+		  { 0x5e5e5e, 0x000000 }, { 0x232323, 0x466ec8 }, { 0x484a52, 0x8aa6e8 } },
+		7, 0.10f, 14, kCheckCustom, kRadioDot, kArrowChevron, 0 },
 };
 
 
@@ -78,6 +92,20 @@ Hex(uint32 value)
 }
 
 
+// its curved check mark, two strokes side by side to be as heavy, running out of
+// the box to the top right and with a shadow; the thumb a glossy pill
+static void
+_LikeSnake(Theme& theme)
+{
+	theme.animations = 0;
+	ParseMark("2,7 4,9 5,10 7,6 11,1 15,-3 ; 3,7 5,9 6,9 8,6 12,1 15,-2",
+		theme.checkMark);
+	theme.checkShadow = 0.7f;
+	theme.scrollStyle = kBodyGlossy;
+	theme.buttonCaps = 5;
+}
+
+
 void
 LoadTemplate(int32 index, Theme& theme)
 {
@@ -92,6 +120,11 @@ LoadTemplate(int32 index, Theme& theme)
 	theme.gradient = t.gradient;
 	theme.shadow = 0;
 	theme.borderWidth = 1;
+	theme.buttonCaps = 0;
+	theme.capColor.set_to(0, 0, 0, 0);
+	theme.capEnds = kCapsBoth;
+	theme.capFlat = 0;
+	theme.capMark = EmptyMark();
 	theme.scrollWidth = t.scrollWidth;
 	theme.checkStyle = t.check;
 	theme.radioStyle = t.radio;
@@ -114,6 +147,8 @@ LoadTemplate(int32 index, Theme& theme)
 	theme.gripMark = EmptyMark();
 	theme.gripColor.set_to(0, 0, 0, 0);
 	theme.checkShadow = theme.radioShadow = theme.arrowShadow = theme.scrollShadow = -1;
+	if (strncmp(t.name, "Dan0 ", 5) == 0)
+		_LikeSnake(theme);
 }
 
 
@@ -201,6 +236,18 @@ LoadTheme(const char* path, Theme& theme)
 			result.shadow = Bounded(value, 0, 1);
 		else if (strcmp(line, "border.width") == 0)
 			result.borderWidth = roundf(Bounded(value, 1, 3));
+		else if (strcmp(line, "button.caps") == 0)
+			result.buttonCaps = roundf(Bounded(value, 0, 8));
+		else if (strcmp(line, "button.caps.color") == 0)
+			ParseColor(value, result.capColor);
+		else if (strcmp(line, "button.caps.ends") == 0)
+			result.capEnds = (int32)Bounded(value, 0, kCapEnds - 1);
+		else if (strcmp(line, "button.caps.flat") == 0)
+			result.capFlat = atoi(value) != 0;
+		else if (strcmp(line, "button.caps.mark") == 0)
+			ParseMark(value, result.capMark);
+		else if (strcmp(line, "button.caps.filled") == 0)
+			result.capMark.filled = atoi(value) != 0;
 		else if (strcmp(line, "scroll.width") == 0)
 			result.scrollWidth = (int)Bounded(value, 8, 24);
 		else if (strcmp(line, "scroll.arrows") == 0)
@@ -315,6 +362,13 @@ SaveTheme(const char* path, const Theme& theme)
 		(int)theme.radioStyle, (int)theme.arrowStyle);
 
 	fprintf(file, "shadow %g\nborder.width %g\n", theme.shadow, theme.borderWidth);
+	fprintf(file, "button.caps %g\n", theme.buttonCaps);
+	fprintf(file, "button.caps.color #%02x%02x%02x%02x\n", theme.capColor.red,
+		theme.capColor.green, theme.capColor.blue, theme.capColor.alpha);
+	fprintf(file, "button.caps.ends %d\nbutton.caps.flat %d\n", (int)theme.capEnds,
+		(int)theme.capFlat);
+	fprintf(file, "button.caps.mark %s\nbutton.caps.filled %d\n",
+		MarkText(theme.capMark).String(), (int)theme.capMark.filled);
 	fprintf(file, "button.style %d\nscroll.style %d\nthumb.fill %g\nshade", (int)theme.buttonStyle,
 		(int)theme.scrollStyle, theme.thumbFill);
 	for (int32 i = 0; i < kShadeRows; i++)

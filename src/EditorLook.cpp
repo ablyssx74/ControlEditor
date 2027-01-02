@@ -5,6 +5,7 @@
 #include <MenuBar.h>
 #include <GradientLinear.h>
 #include <Region.h>
+#include <Shape.h>
 #include <View.h>
 
 #include <algorithm>
@@ -26,7 +27,8 @@ Mix(rgb_color a, rgb_color b, float amount)
 
 
 enum { kMotionCheck, kMotionRadio, kMotionHover, kMotionPulse, kMotionStripes,
-	kMotionCheckSpill, kMotionRadioSpill };
+	kMotionCheckSpill, kMotionRadioSpill, kMotionPress, kMotionCap, kMotionTab, kMotionGlint,
+	kMotionItem };
 
 static const rgb_color kWhite = { 255, 255, 255, 255 };
 static const rgb_color kBlack = { 0, 0, 0, 255 };
@@ -94,6 +96,138 @@ EditorLook::_Loop(BView* view, int32 kind, BRect where, bigtime_t period)
 {
 	BAutolock lock(fLock);
 	return fMotion.Loop(view, kind, where, period);
+}
+
+
+void
+EditorLook::ForgetMotion()
+{
+	BAutolock lock(fLock);
+	fMotion.Forget();
+	fTabs.clear();
+	fItems.clear();
+}
+
+
+// Follows the one selected thing of a view. "selected" tells where it is now;
+// other callers only ask. Returns how far (0..1) it has come from where it was,
+// and in "now" the place in between.
+float
+EditorLook::_Follow(Slides& slides, BView* view, int32 kind, BRect target, bool selected,
+	bigtime_t duration, BRect& now)
+{
+	BAutolock lock(fLock);
+	Slides::iterator found = slides.find(view);
+	if (found == slides.end()) {
+		if (!selected) {
+			now = BRect();
+			return 1;
+		}
+		if (slides.size() >= 50)
+			slides.clear();
+		Slide slide = { target, target, false };
+		found = slides.insert(std::make_pair(view, slide)).first;
+	}
+	Slide& slide = found->second;
+	const BRect key(0, 0, 0, 0);
+	float done = fMotion.Change(view, kind, key, slide.flip, duration);
+	if (selected && slide.to != target) {
+		// from wherever it had got to
+		slide.from = BRect(
+			slide.from.left + (slide.to.left - slide.from.left) * done,
+			slide.from.top + (slide.to.top - slide.from.top) * done,
+			slide.from.right + (slide.to.right - slide.from.right) * done,
+			slide.from.bottom + (slide.to.bottom - slide.from.bottom) * done);
+		slide.to = target;
+		slide.flip = !slide.flip;
+		done = fMotion.Change(view, kind, key, slide.flip, duration);
+	}
+	// ease out
+	const float t = 1 - (1 - done) * (1 - done);
+	now.Set(roundf(slide.from.left + (slide.to.left - slide.from.left) * t),
+		roundf(slide.from.top + (slide.to.top - slide.from.top) * t),
+		roundf(slide.from.right + (slide.to.right - slide.from.right) * t),
+		roundf(slide.from.bottom + (slide.to.bottom - slide.from.bottom) * t));
+	return done;
+}
+
+
+// A circle of the accent spreads from where a button was pressed.
+void
+EditorLook::_Ripple(BView* view, BRect rect, uint32 flags)
+{
+	const bool pressed = (flags & (B_ACTIVATED | B_CLICKED)) != 0;
+	float done;
+	{
+		BAutolock lock(fLock);
+		done = fMotion.Since(view, kMotionPress, rect, pressed, 420000);
+	}
+	if (done >= 1 || !rect.IsValid())
+		return;
+
+	// from the pointer, or from the middle when the keyboard did it
+	BPoint center((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+	if (fFollow && view->Window() != NULL) {
+		BPoint where;
+		uint32 buttons;
+		view->GetMouse(&where, &buttons, false);
+		if (rect.Contains(where))
+			center = where;
+	}
+	const float dx = std::max(center.x - rect.left, rect.right - center.x);
+	const float dy = std::max(center.y - rect.top, rect.bottom - center.y);
+	const float radius = 2 + done * hypotf(dx, dy);
+
+	view->PushState();
+	view->ClipToRect(rect.InsetByCopy(1, 1));
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	rgb_color color = fTheme.bg[kAccent];
+	color.alpha = (uint8)(140 * (1 - done));
+	view->SetHighColor(color);
+	view->FillEllipse(center, radius, radius);
+	view->PopState();
+}
+
+
+// Now and then a light band crosses the default button.
+void
+EditorLook::_Glint(BView* view, BRect rect)
+{
+	float phase = _Loop(view, kMotionGlint, rect, 3000000);
+	if (phase < 0 || phase > 0.3f || !rect.IsValid())
+		return;
+	const float band = std::max(8.0f, rect.Height() * 0.6f);
+	const float slant = rect.Height() / 2;
+	const float x = rect.left - band - slant
+		+ (phase / 0.3f) * (rect.Width() + band + 2 * slant);
+
+	view->PushState();
+	view->ClipToRect(rect.InsetByCopy(1, 1));
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	view->SetHighColor(255, 255, 255, 140);
+	BPoint points[4] = { BPoint(x + slant, rect.top), BPoint(x + slant + band, rect.top),
+		BPoint(x + band, rect.bottom), BPoint(x, rect.bottom) };
+	view->FillPolygon(points, 4);
+	view->PopState();
+}
+
+
+// how far a mark that bounces has been drawn, and how big it is just then
+static float
+Bounce(float done, float& drawn)
+{
+	drawn = std::min(1.0f, done / 0.55f);
+	return done > 0.55f && done < 1
+		? 1 + 0.22f * sinf((done - 0.55f) / 0.45f * M_PI) : 1;
+}
+
+
+static BRect
+Grown(BRect box, float by)
+{
+	return box.InsetByCopy(-box.Width() * (by - 1) / 2, -box.Height() * (by - 1) / 2);
 }
 
 
@@ -450,9 +584,148 @@ EditorLook::_Face(BView* view, BRect& rect, const BRect& updateRect, const rgb_c
 	if ((flags & B_DISABLED) != 0)
 		fill = Mix(fill, fTheme.bg[kPanel], 0.5f);
 	const bool whole = borders == B_ALL_BORDERS;
-	_Body(view, rect, whole ? std::max(0.0f, fTheme.radius - fTheme.borderWidth) : 0, fill,
-		fTheme.gradient,
-		whole ? fTheme.buttonStyle : kBodyFlat, whole);
+	const float radius = whole ? std::max(0.0f, fTheme.radius - fTheme.borderWidth) : 0;
+	const int32 style = whole ? fTheme.buttonStyle : kBodyFlat;
+	_Body(view, rect, radius, fill, fTheme.gradient, style, whole);
+	// (not on a button that is one part of a row of them)
+	if (whole && fTheme.buttonCaps > 0) {
+		float glow = 0;
+		if (_Animates(kAnimCapGlow) && (flags & B_DISABLED) == 0) {
+			float done = _Change(view, kMotionCap, rect, hover, 180000);
+			glow = hover ? done : 1 - done;
+		}
+		_Caps(view, rect, style == kBodyPill
+			? std::min(rect.Width(), rect.Height()) / 2 : radius, flags, glow);
+	}
+	if ((flags & B_DISABLED) == 0) {
+		if (_Animates(kAnimRipple))
+			_Ripple(view, rect, flags);
+		if ((flags & B_DEFAULT_BUTTON) != 0 && _Animates(kAnimGlint))
+			_Glint(view, rect);
+	}
+}
+
+
+// the rounded rect as a shape, to cut drawings to it
+static void
+_Outline(BShape& shape, BRect r, float radius)
+{
+	const float right = r.right + 1, bottom = r.bottom + 1;
+	const float k = radius * 0.45f;
+	shape.MoveTo(BPoint(r.left + radius, r.top));
+	shape.LineTo(BPoint(right - radius, r.top));
+	shape.BezierTo(BPoint(right - k, r.top), BPoint(right, r.top + k),
+		BPoint(right, r.top + radius));
+	shape.LineTo(BPoint(right, bottom - radius));
+	shape.BezierTo(BPoint(right, bottom - k), BPoint(right - k, bottom),
+		BPoint(right - radius, bottom));
+	shape.LineTo(BPoint(r.left + radius, bottom));
+	shape.BezierTo(BPoint(r.left + k, bottom), BPoint(r.left, bottom - k),
+		BPoint(r.left, bottom - radius));
+	shape.LineTo(BPoint(r.left, r.top + radius));
+	shape.BezierTo(BPoint(r.left, r.top + k), BPoint(r.left + k, r.top),
+		BPoint(r.left + radius, r.top));
+	shape.Close();
+}
+
+
+// Something in the accent, or in a color of its own, at the ends of a button:
+// a block, or a drawn shape that is mirrored to the other end, cut to the
+// button's corners.
+void
+EditorLook::_Caps(BView* view, BRect rect, float radius, uint32 flags, float glow)
+{
+	const float width = rect.Width() + 1;
+	float cap = std::min(fTheme.buttonCaps, floorf(width / 5));
+	// a small, square button needs the room for its picture
+	if (width <= rect.Height() + 5)
+		cap = std::min(cap, 3.0f);
+	if (!rect.IsValid() || cap < 1)
+		return;
+	// under the pointer they reach a little further and light up
+	cap += roundf(2 * glow);
+
+	const rgb_color& panel = fTheme.bg[kPanel];
+	const bool light = (panel.red * 299 + panel.green * 587 + panel.blue * 114) / 1000 >= 128;
+	rgb_color body = fTheme.capColor;
+	if (body.alpha == 0) {
+		body = light ? Mix(fTheme.bg[kAccent], kBlack, 0.17f)
+			: Mix(fTheme.bg[kAccent], kWhite, 0.16f);
+	}
+	if ((flags & (B_ACTIVATED | B_CLICKED)) != 0)
+		body = Mix(body, kBlack, 0.2f);
+	if ((flags & B_DISABLED) != 0)
+		body = Mix(body, panel, 0.5f);
+	body = Mix(body, kWhite, 0.25f * glow);
+
+	const bool flat = fTheme.capFlat != 0;
+	BGradientLinear shade;
+	shade.SetStart(rect.LeftTop());
+	shade.SetEnd(rect.LeftBottom());
+	shade.AddColor(flat ? body : Mix(body, kWhite, 0.22f), 0);
+	shade.AddColor(body, 128);
+	shade.AddColor(flat ? body : Mix(body, kBlack, 0.18f), 255);
+
+	const Mark& mark = fTheme.capMark;
+	const bool drawn = mark.count >= 2;
+	radius = std::max(0.0f, std::min(radius, std::min(rect.Width(), rect.Height()) / 2));
+	for (int side = 0; side < 2; side++) {
+		if (fTheme.capEnds == (side == 0 ? kCapsRight : kCapsLeft))
+			continue;
+		BRect strip(rect);
+		if (side == 0)
+			strip.right = strip.left + cap - 1;
+		else
+			strip.left = strip.right - cap + 1;
+		view->PushState();
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		if (!drawn) {
+			view->ClipToRect(strip);
+			view->FillRoundRect(rect, radius, radius, shade);
+		} else {
+			// the shape may reach further than a block would, but not over the
+			// button's edge
+			BShape round;
+			_Outline(round, rect, radius);
+			view->ClipToShape(&round);
+			const float scaleX = (strip.Width() + 1) / kMarkGrid;
+			const float scaleY = (rect.Height() + 1) / kMarkGrid;
+			BPoint points[kMarkPoints];
+			for (int32 i = 0; i < mark.count; i++) {
+				const float x = mark.x[i] * scaleX;
+				points[i].Set(side == 0 ? rect.left + x : rect.right + 1 - x,
+					rect.top + mark.y[i] * scaleY);
+			}
+			view->SetFlags(view->Flags() | B_SUBPIXEL_PRECISE);
+			view->SetPenSize(1.6f);
+			view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+			view->SetHighColor(body);
+			for (int32 first = 0; first < mark.count;) {
+				int32 end = first + 1;
+				while (end < mark.count && !mark.start[end])
+					end++;
+				if (mark.filled && end - first >= 3)
+					view->FillPolygon(points + first, end - first, shade);
+				else {
+					for (int32 i = first + 1; i < end; i++)
+						view->StrokeLine(points[i - 1], points[i]);
+				}
+				first = end;
+			}
+		}
+		view->PopState();
+
+		if (drawn || flat)
+			continue;
+		const float inner = side == 0 ? strip.right + 1 : strip.left - 1;
+		view->PushState();
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		view->SetHighColor(255, 255, 255, 100);
+		view->StrokeLine(BPoint(inner, rect.top + 1), BPoint(inner, rect.bottom - 1));
+		view->PopState();
+	}
 }
 
 
@@ -748,8 +1021,15 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	_Round(view, box, radius, edge);
 	_Round(view, box.InsetByCopy(1, 1), radius - 1, fill);
 	float drawn = 1;
-	if (_Animates(kAnimMarks))
-		drawn = _Change(view, kMotionCheck, rect, on, 200000);
+	BRect markBox = box;
+	const bool bounce = _Animates(kAnimBounce);
+	if (_Animates(kAnimMarks) || bounce) {
+		float done = _Change(view, kMotionCheck, rect, on, bounce ? 360000 : 200000);
+		if (bounce)
+			markBox = Grown(box, Bounce(done, drawn));
+		else
+			drawn = done;
+	}
 	if (!on)
 		return;
 
@@ -760,10 +1040,11 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
 		Mark dash = EmptyMark();
 		ParseMark("3,6 9,6", dash);
-		_Mark(view, dash, box, drawn, mark, shadow);
+		_Mark(view, dash, markBox, drawn, mark, shadow);
 	} else if (fTheme.checkStyle == kCheckBlock) {
 		// whole pixels, or the block is not in the middle
-		float inset = floorf(box.Width() * (0.5f - 0.23f * drawn) + 0.5f);
+		float inset = floorf(box.Width() * (0.5f - 0.23f * drawn * markBox.Width() / box.Width())
+			+ 0.5f);
 		if (shadow > 0) {
 			view->SetHighColor(0, 0, 0, (uint8)(110 * shadow));
 			view->FillRoundRect(box.InsetByCopy(inset, inset).OffsetByCopy(1, 1), radius / 2,
@@ -772,12 +1053,12 @@ EditorLook::DrawCheckBox(BView* view, BRect& rect, const BRect& updateRect,
 		}
 		view->FillRoundRect(box.InsetByCopy(inset, inset), radius / 2, radius / 2);
 	} else if (custom) {
-		_Mark(view, fTheme.checkMark, box, drawn, mark, shadow);
+		_Mark(view, fTheme.checkMark, markBox, drawn, mark, shadow);
 	} else {
 		Mark built = EmptyMark();
 		ParseMark(fTheme.checkStyle == kCheckTick
 			? "3,6 5,9 9,3" : "3,3 9,9 ; 9,3 3,9", built);
-		_Mark(view, built, box, drawn, mark, shadow);
+		_Mark(view, built, markBox, drawn, mark, shadow);
 	}
 	view->PopState();
 }
@@ -817,8 +1098,16 @@ EditorLook::DrawRadioButton(BView* view, BRect& rect, const BRect& updateRect,
 	view->SetHighColor(fill);
 	view->FillEllipse(knob.InsetByCopy(1, 1));
 	float grown = 1;
-	if (_Animates(kAnimMarks))
-		grown = _Change(view, kMotionRadio, rect, on, 180000);
+	const bool bounce = _Animates(kAnimBounce);
+	if (_Animates(kAnimMarks) || bounce) {
+		float done = _Change(view, kMotionRadio, rect, on, bounce ? 340000 : 180000);
+		if (bounce) {
+			float drawn;
+			float by = Bounce(done, drawn);
+			grown = drawn * by;
+		} else
+			grown = done;
+	}
 	if (on) {
 		view->SetHighColor(mark);
 		// whole pixels, or the dot is not in the middle
@@ -907,11 +1196,20 @@ EditorLook::DrawMenuItemBackground(BView* view, BRect& rect, const BRect& update
 			view->PopState();
 		} else
 			_Round(view, rect, 0, fTheme.bg[kMenu]);
-		_Round(view, rect.InsetByCopy(2, 0), std::min(fTheme.radius, 6.0f),
-			fTheme.bg[kSelection]);
 	}
-	view->SetLowColor(fTheme.bg[kSelection]);
-	view->SetHighColor(fTheme.fg[kSelection]);
+	// how much of the highlight is there; it fades in as it moves to an item
+	float shown = 1;
+	if (_Animates(kAnimMenuFade)) {
+		BRect place;
+		shown = _Follow(fItems, view, kMotionItem, rect, true, 160000, place);
+	}
+	if (ShouldDraw(view, rect, updateRect)) {
+		rgb_color highlight = fTheme.bg[kSelection];
+		highlight.alpha = (uint8)(highlight.alpha * shown);
+		_Round(view, rect.InsetByCopy(2, 0), std::min(fTheme.radius, 6.0f), highlight);
+	}
+	view->SetLowColor(Mix(fTheme.bg[kMenu], fTheme.bg[kSelection], shown));
+	view->SetHighColor(Mix(fTheme.fg[kMenu], fTheme.fg[kSelection], shown));
 }
 
 
@@ -1255,14 +1553,31 @@ EditorLook::_Tab(BView* view, BRect& rect, const BRect& updateRect, bool active,
 	_Round(view, tab, std::min(fTheme.radius, 6.0f),
 		active ? fTheme.bg[kControl] : fTheme.bg[kPanel], active ? fTheme.gradient : 0);
 
-	BRect line(tab.left + 4, tab.bottom - 1, tab.right - 4, tab.bottom);
-	if (side == B_BOTTOM_BORDER)
+	// One line runs under all the tabs: BTabView has us draw a tab the size of the
+	// whole row first, and each real tab then paints over its part of it. So the
+	// line has to reach both ends of the rect. The selected one is marked on it.
+	BRect line(rect.left, tab.bottom - 1, rect.right, tab.bottom);
+	BRect mark(tab.left + 4, line.top, tab.right - 4, line.bottom);
+	if (side == B_BOTTOM_BORDER) {
 		line.OffsetTo(line.left, tab.top);
-	else if (side == B_LEFT_BORDER)
-		line.Set(tab.right - 1, tab.top + 4, tab.right, tab.bottom - 4);
-	else if (side == B_RIGHT_BORDER)
-		line.Set(tab.left, tab.top + 4, tab.left + 1, tab.bottom - 4);
-	_Round(view, line, 0, active ? fTheme.bg[kAccent] : fTheme.bg[kBorder]);
+		mark.OffsetTo(mark.left, tab.top);
+	} else if (side == B_LEFT_BORDER) {
+		line.Set(tab.right - 1, rect.top, tab.right, rect.bottom);
+		mark.Set(line.left, tab.top + 4, line.right, tab.bottom - 4);
+	} else if (side == B_RIGHT_BORDER) {
+		line.Set(tab.left, rect.top, tab.left + 1, rect.bottom);
+		mark.Set(line.left, tab.top + 4, line.right, tab.bottom - 4);
+	}
+	_Round(view, line, 0, fTheme.bg[kBorder]);
+	if (_Animates(kAnimTabSlide)) {
+		// on its way to the selected tab it crosses the others, each of which
+		// draws its own part of it
+		BRect moving;
+		_Follow(fTabs, view, kMotionTab, mark, active, 220000, moving);
+		if (moving.IsValid() && (moving & line).IsValid())
+			_Round(view, moving & line, 0, fTheme.bg[kAccent]);
+	} else if (active)
+		_Round(view, mark, 0, fTheme.bg[kAccent]);
 }
 
 

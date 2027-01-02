@@ -19,6 +19,7 @@
 #include <Slider.h>
 #include <StringItem.h>
 #include <StringView.h>
+#include <TabView.h>
 #include <TextControl.h>
 #include <TranslationUtils.h>
 #include <TranslatorFormats.h>
@@ -26,6 +27,7 @@
 #include <BitmapStream.h>
 #include <File.h>
 #include <FilePanel.h>
+#include <GroupView.h>
 #include <Path.h>
 #include <Window.h>
 
@@ -49,7 +51,7 @@ enum {
 	kMsgDrawRadio = 'drad', kMsgDrawArrow = 'darr',
 	kMsgDrawScroll = 'dscr', kMsgAbout = 'abou', kMsgShapeWindow = 'shwn', kMsgPlay = 'play',
 	kMsgCompare = 'cmpw',
-	kMsgDelete = 'delm', kMsgImport = 'impt', kMsgExport = 'expt'
+	kMsgDelete = 'delm', kMsgImport = 'impt', kMsgExport = 'expt', kMsgDrawCap = 'dcap'
 };
 
 
@@ -84,6 +86,10 @@ FindTheme(const char* name, Theme& theme)
 }
 
 
+// the switch for all of them, and one check box per animation bit of a theme
+static const int32 kAnimations = 11;
+
+
 class EditorWindow : public BWindow {
 public:
 	EditorWindow()
@@ -95,14 +101,19 @@ public:
 		fImportPanel(NULL),
 		fExportPanel(NULL)
 	{
+		// carry on with the theme that is applied, if there is one
 		LoadTemplate(0, fTheme);
+		Theme applied;
+		const bool resumed = CurrentTheme(applied);
+		if (resumed)
+			fTheme = applied;
 
 		fTemplates = new BPopUpMenu("Choose");
 		for (int32 i = 0; i < CountTemplates(); i++) {
 			BMessage* message = new BMessage(kMsgTemplate);
 			message->AddInt32("index", i);
 			BMenuItem* item = new BMenuItem(TemplateName(i), message);
-			item->SetMarked(i == 0);
+			item->SetMarked(!resumed && i == 0);
 			fTemplates->AddItem(item);
 		}
 		fMockups = new BPopUpMenu("Choose");
@@ -134,14 +145,20 @@ public:
 		fShadow = _Slider("shadow", "Shadows", kMsgShape, 0, 100);
 		fScrollWidth = _Slider("width", "Scroll bar width", kMsgShape, 8, 24);
 		fBorderWidth = _Slider("border", "Border width", kMsgShape, 1, 3);
+		fButtonCaps = _Slider("caps", "Button end caps", kMsgShape, 0, 8);
+		const char* const ends[] = { "Both ends", "Left", "Right" };
+		fCapEnds = _Choice(ends, kCapEnds);
+		fCapFlat = new BCheckBox("capflat", "Flat", new BMessage(kMsgShape));
 		const char* const checks[] = { "Tick", "Cross", "Block", "Your own" };
 		const char* const radios[] = { "Dot", "Square", "Ring", "Your own" };
 		const char* const arrows[] = { "Triangle", "Chevron", "Your own" };
 		fCheck = _Choice(checks, 4);
 		fRadio = _Choice(radios, 4);
 		const char* const animations[] = { "Animations", "Marks draw in",
-			"Buttons fade on hover", "Default button pulses", "Progress bars move" };
-		for (int i = 0; i < 5; i++) {
+			"Buttons fade on hover", "Default button pulses", "Progress bars move",
+			"Ripple when pressed", "End caps glow on hover", "Tab line slides",
+			"Default button glints", "Check marks bounce", "Menu highlight fades in" };
+		for (int i = 0; i < kAnimations; i++) {
 			BString name("animation");
 			name << i;
 			fAnimations[i] = new BCheckBox(name.String(), animations[i],
@@ -168,6 +185,86 @@ public:
 		fStatus->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		fStatus->SetTruncation(B_TRUNCATE_END);
 
+		// the colors and the shapes are unrelated, so each has its own tab
+		BGroupView* colorsTab = new BGroupView("Colors", B_VERTICAL, 0);
+		BLayoutBuilder::Group<>(colorsTab, B_VERTICAL, B_USE_SMALL_SPACING)
+			.SetInsets(B_USE_SMALL_INSETS)
+			.Add(roleScroll)
+			.AddGrid(B_USE_SMALL_SPACING, 0)
+				.Add(new BStringView(NULL, "Background"), 0, 0)
+				.Add(new BStringView(NULL, "Foreground"), 1, 0)
+				.Add(fBackground, 0, 1)
+				.Add(fForeground, 1, 1)
+			.End()
+			.Add(fPicker)
+			.Add(fAlpha)
+			.AddGroup(B_HORIZONTAL)
+				.Add(fHex)
+				.Add(new EyeDropper())
+			.End();
+
+		BGroupView* shapesTab = new BGroupView("Shapes", B_VERTICAL, 0);
+		BLayoutBuilder::Group<>(shapesTab, B_VERTICAL, B_USE_SMALL_SPACING)
+			.SetInsets(B_USE_SMALL_INSETS)
+			.Add(fRadius)
+			.Add(fGradient)
+			.Add(fShadow)
+			.Add(fScrollWidth)
+			.Add(fBorderWidth)
+			.Add(fButtonCaps)
+			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.Add(new BMenuField("Caps:", fCapEnds))
+				.Add(fCapFlat)
+				.Add(new BButton("Draw" B_UTF8_ELLIPSIS, new BMessage(kMsgDrawCap)))
+			.End()
+			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.Add(new BMenuField("Check mark:", fCheck))
+				.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+					new BMessage(kMsgDrawCheck)))
+			.End()
+			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.Add(new BMenuField("Radio mark:", fRadio))
+				.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+					new BMessage(kMsgDrawRadio)))
+			.End()
+			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.Add(new BMenuField("Arrows:", fArrow))
+				.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+					new BMessage(kMsgDrawArrow)))
+			.End()
+			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.Add(fScrollArrows)
+				.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
+					new BMessage(kMsgDrawScroll)))
+			.End()
+			.Add(new BButton("Buttons and scroll bars" B_UTF8_ELLIPSIS,
+				new BMessage(kMsgShapeWindow)))
+			.AddGlue();
+
+		BGroupView* motionTab = new BGroupView("Animations", B_VERTICAL, 0);
+		BLayoutBuilder::Group<>(motionTab, B_VERTICAL, B_USE_SMALL_SPACING)
+			.SetInsets(B_USE_SMALL_INSETS)
+			.Add(fAnimations[0])
+			.AddGroup(B_VERTICAL, 0, 0)
+				.SetInsets(B_USE_DEFAULT_SPACING, 0, 0, 0)
+				.Add(fAnimations[1])
+				.Add(fAnimations[2])
+				.Add(fAnimations[3])
+				.Add(fAnimations[4])
+				.Add(fAnimations[5])
+				.Add(fAnimations[6])
+				.Add(fAnimations[7])
+				.Add(fAnimations[8])
+				.Add(fAnimations[9])
+				.Add(fAnimations[10])
+			.End()
+			.AddGlue();
+
+		BTabView* tabs = new BTabView("tabs", B_WIDTH_FROM_LABEL);
+		tabs->AddTab(colorsTab);
+		tabs->AddTab(shapesTab);
+		tabs->AddTab(motionTab);
+
 		BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 			.SetInsets(B_USE_WINDOW_INSETS)
 			.AddGroup(B_HORIZONTAL)
@@ -181,58 +278,7 @@ public:
 				.Add(new BButton("Save mockup", new BMessage(kMsgSave)))
 			.End()
 			.AddGroup(B_HORIZONTAL)
-				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0)
-					.Add(roleScroll)
-					.AddGrid(B_USE_SMALL_SPACING, 0)
-						.Add(new BStringView(NULL, "Background"), 0, 0)
-						.Add(new BStringView(NULL, "Foreground"), 1, 0)
-						.Add(fBackground, 0, 1)
-						.Add(fForeground, 1, 1)
-					.End()
-					.Add(fPicker)
-					.Add(fAlpha)
-					.AddGroup(B_HORIZONTAL)
-						.Add(fHex)
-						.Add(new EyeDropper())
-					.End()
-				.End()
-				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0)
-					.Add(fRadius)
-					.Add(fGradient)
-					.Add(fShadow)
-					.Add(fScrollWidth)
-					.Add(fBorderWidth)
-					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-						.Add(new BMenuField("Check mark:", fCheck))
-						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
-							new BMessage(kMsgDrawCheck)))
-					.End()
-					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-						.Add(new BMenuField("Radio mark:", fRadio))
-						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
-							new BMessage(kMsgDrawRadio)))
-					.End()
-					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-						.Add(new BMenuField("Arrows:", fArrow))
-						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
-							new BMessage(kMsgDrawArrow)))
-					.End()
-					.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-						.Add(fScrollArrows)
-						.Add(new BButton("Draw" B_UTF8_ELLIPSIS,
-							new BMessage(kMsgDrawScroll)))
-					.End()
-					.AddStrut(B_USE_SMALL_SPACING)
-					.Add(fAnimations[0])
-					.AddGroup(B_VERTICAL, 0, 0)
-						.SetInsets(B_USE_DEFAULT_SPACING, 0, 0, 0)
-						.Add(fAnimations[1])
-						.Add(fAnimations[2])
-						.Add(fAnimations[3])
-						.Add(fAnimations[4])
-					.End()
-					.AddGlue()
-				.End()
+				.Add(tabs, 0)
 				.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 1)
 					.AddGroup(B_HORIZONTAL)
 						.Add(new BMenuField("Zoom:", zoom))
@@ -246,8 +292,6 @@ public:
 			.End()
 			.AddGroup(B_HORIZONTAL)
 				.Add(fStatus)
-				.Add(new BButton("Buttons and scroll bars" B_UTF8_ELLIPSIS,
-					new BMessage(kMsgShapeWindow)))
 				.Add(new BButton("About ControlEditor", new BMessage(kMsgAbout)))
 				.Add(new BButton("Revert", new BMessage(kMsgRevert)))
 				.Add(new BButton("Apply to system", new BMessage(kMsgApply)))
@@ -255,6 +299,10 @@ public:
 
 		fRoles->Select(0);
 		_Show();
+		if (resumed) {
+			fStatus->SetText("Showing the applied theme. Nothing changes until you press "
+				"Apply.");
+		}
 	}
 
 	virtual ~EditorWindow()
@@ -268,12 +316,14 @@ public:
 		switch (message->what) {
 			case kMsgRole:
 				_ShowColor();
+				fPreview->Highlight(_Role());
 				break;
 			case kMsgWellClicked:
 				fEditForeground = message->GetInt32("index", 0) == 1;
 				fBackground->SetSelected(!fEditForeground);
 				fForeground->SetSelected(fEditForeground);
 				_ShowColor();
+				fPreview->Highlight(_Role());
 				break;
 			case kMsgColor:
 			{
@@ -319,12 +369,15 @@ public:
 				fTheme.shadow = fShadow->Value() / 100.0f;
 				fTheme.scrollWidth = fScrollWidth->Value();
 				fTheme.borderWidth = fBorderWidth->Value();
+				fTheme.buttonCaps = fButtonCaps->Value();
+				fTheme.capEnds = fCapEnds->FindMarkedIndex();
+				fTheme.capFlat = fCapFlat->Value() == B_CONTROL_ON;
 				fTheme.checkStyle = fCheck->FindMarkedIndex();
 				fTheme.radioStyle = fRadio->FindMarkedIndex();
 				fTheme.arrowStyle = fArrow->FindMarkedIndex();
 				fTheme.scrollArrows = fScrollArrows->Value() == B_CONTROL_ON;
 				fTheme.animations = 0;
-				for (int i = 0; i < 5; i++) {
+				for (int i = 0; i < kAnimations; i++) {
 					if (fAnimations[i]->Value() == B_CONTROL_ON)
 						fTheme.animations |= 1 << i;
 				}
@@ -340,6 +393,9 @@ public:
 				break;
 			case kMsgDrawScroll:
 				_Draw(kDrawScroll);
+				break;
+			case kMsgDrawCap:
+				_Draw(kDrawCap);
 				break;
 			case kMsgShapeWindow:
 			{
@@ -404,6 +460,10 @@ public:
 					case kDrawScroll:
 						fTheme.scrollColor = color;
 						break;
+					case kDrawCap:
+						fTheme.capColor = color;
+						_ShowCaps();
+						break;
 				}
 				fPreview->Update(fTheme);
 				break;
@@ -446,6 +506,10 @@ public:
 					case kDrawCorner:
 						fTheme.cornerMark = mark;
 						break;
+					case kDrawCap:
+						fTheme.capMark = mark;
+						_ShowCaps();
+						break;
 					case kDrawGrip:
 						fTheme.gripMark = mark;
 						break;
@@ -476,7 +540,7 @@ public:
 					"ControlEditor\n"
 					"MIT License\n"
 					"Version " APP_VERSION "\n"
-					"(c) 2026 ablyss\n\n"
+					"(c) 2026-2027 ablyss\n\n"
 					"Enjoy!\n\n",
 					"Awesome!", NULL, NULL, B_WIDTH_AS_USUAL, B_INFO_ALERT);
 				about->SetFlags(about->Flags() | B_CLOSE_ON_ESCAPE);
@@ -557,9 +621,18 @@ public:
 	}
 
 private:
+	// a color or a shape for the caps is no use while there are none
+	void _ShowCaps()
+	{
+		if (fTheme.buttonCaps > 0)
+			return;
+		fTheme.buttonCaps = 5;
+		fButtonCaps->SetValue(5);
+	}
+
 	void _EnableAnimations()
 	{
-		for (int i = 1; i < 5; i++)
+		for (int i = 1; i < kAnimations; i++)
 			fAnimations[i]->SetEnabled((fTheme.animations & kAnimate) != 0);
 	}
 
@@ -578,14 +651,19 @@ private:
 	void _Draw(int32 kind)
 	{
 		_CloseMarkWindow();
-		const Mark& mark = kind == kDrawCorner ? fTheme.cornerMark
+		const Mark& mark = kind == kDrawCap ? fTheme.capMark
+			: kind == kDrawCorner ? fTheme.cornerMark
 			: kind == kDrawGrip ? fTheme.gripMark
 			: kind == kDrawScroll ? fTheme.scrollMark
 			: kind == kDrawArrow ? fTheme.arrowMark
 			: kind == kDrawRadio ? fTheme.radioMark : fTheme.checkMark;
 		rgb_color color = { 0, 0, 0, 0 };
 		rgb_color shown = fTheme.fg[kMark], back = fTheme.bg[kMark];
-		if (kind == kDrawCheck)
+		if (kind == kDrawCap) {
+			color = fTheme.capColor;
+			shown = fTheme.bg[kAccent];
+			back = fTheme.bg[kControl];
+		} else if (kind == kDrawCheck)
 			color = fTheme.checkColor;
 		else if (kind == kDrawRadio)
 			color = fTheme.radioColor;
@@ -608,6 +686,8 @@ private:
 			if (fTheme.arrowShadow >= 0)
 				usual = fTheme.arrowShadow;
 		}
+		if (kind == kDrawCap)
+			shadow = usual = 0;
 		BWindow* window = new MarkWindow(mark, kind,
 			BMessenger(this), Frame(), color, shown, back, shadow, usual);
 		fMarkWindow = BMessenger(window);
@@ -683,11 +763,14 @@ private:
 		fShadow->SetValue((int32)(fTheme.shadow * 100 + 0.5f));
 		fScrollWidth->SetValue((int32)fTheme.scrollWidth);
 		fBorderWidth->SetValue((int32)fTheme.borderWidth);
+		fButtonCaps->SetValue((int32)fTheme.buttonCaps);
+		fCapEnds->ItemAt(fTheme.capEnds)->SetMarked(true);
+		fCapFlat->SetValue(fTheme.capFlat ? B_CONTROL_ON : B_CONTROL_OFF);
 		fCheck->ItemAt(fTheme.checkStyle)->SetMarked(true);
 		fRadio->ItemAt(fTheme.radioStyle)->SetMarked(true);
 		fArrow->ItemAt(fTheme.arrowStyle)->SetMarked(true);
 		fScrollArrows->SetValue(fTheme.scrollArrows ? B_CONTROL_ON : B_CONTROL_OFF);
-		for (int i = 0; i < 5; i++) {
+		for (int i = 0; i < kAnimations; i++) {
 			fAnimations[i]->SetValue((fTheme.animations & (1 << i)) != 0
 				? B_CONTROL_ON : B_CONTROL_OFF);
 		}
@@ -937,11 +1020,14 @@ private:
 	BSlider*		fShadow;
 	BSlider*		fScrollWidth;
 	BSlider*		fBorderWidth;
+	BSlider*		fButtonCaps;
+	BPopUpMenu*		fCapEnds;
+	BCheckBox*		fCapFlat;
 	BPopUpMenu*		fCheck;
 	BPopUpMenu*		fRadio;
 	BPopUpMenu*		fArrow;
 	BCheckBox*		fScrollArrows;
-	BCheckBox*		fAnimations[5];
+	BCheckBox*		fAnimations[kAnimations];
 	BMessenger		fMarkWindow;
 	BMessenger		fShapeWindow;
 	BMessenger		fCompare;

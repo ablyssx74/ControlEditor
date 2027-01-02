@@ -9,6 +9,7 @@
 #include <Window.h>
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 
 #include "Apply.h"
@@ -16,6 +17,11 @@
 
 static const float kWidth = 420;
 static const float kHeight = 392;
+// the highlight: a few slow pulses, then gone, so that it does not sit over the
+// color being judged
+static const bigtime_t kPulse = 700000;
+static const int32 kPulses = 3;
+static const int32 kMaxPlaces = 24;
 
 
 // The sample is laid out for a 12 point font. With a larger one (HiDPI) every
@@ -75,7 +81,10 @@ PreviewView::PreviewView()
 	fPlayer(NULL),
 	fTime(-1),
 	fCurrent(false),
-	fSystem(false)
+	fSystem(false),
+	fPulser(NULL),
+	fHighlight(-1),
+	fPulseTime(0)
 {
 	LoadTemplate(0, fTheme);
 	fBitmap->AddChild(fCanvas);
@@ -85,6 +94,7 @@ PreviewView::PreviewView()
 PreviewView::~PreviewView()
 {
 	delete fPlayer;
+	delete fPulser;
 	delete fLook;
 	delete fBitmap;
 }
@@ -104,8 +114,30 @@ PreviewView::Play()
 
 
 void
+PreviewView::Highlight(int32 role)
+{
+	delete fPulser;
+	fHighlight = role;
+	fPulseTime = 0;
+	BMessage tick('glow');
+	fPulser = new BMessageRunner(BMessenger(this), &tick, 40000);
+	Invalidate();
+}
+
+
+void
 PreviewView::MessageReceived(BMessage* message)
 {
+	if (message->what == 'glow') {
+		fPulseTime += 40000;
+		if (fPulseTime >= kPulse * kPulses) {
+			delete fPulser;
+			fPulser = NULL;
+			fHighlight = -1;
+		}
+		Invalidate();
+		return;
+	}
 	if (message->what == B_COLORS_UPDATED && fCurrent) {
 		ShowCurrent();
 		return;
@@ -211,6 +243,122 @@ PreviewView::Draw(BRect updateRect)
 	FillRect(Bounds());
 	// no filter flag: enlarged pixels stay sharp
 	DrawBitmap(fBitmap, fBitmap->Bounds(), target);
+	_DrawHighlight();
+}
+
+
+// where Render() puts things in a color of "role"
+int32
+PreviewView::_Places(int32 role, BRect* places) const
+{
+	int32 n = 0;
+	const BRect list = R(8, 208, 196, 308);
+	switch (role) {
+		case kPanel:
+			places[n++] = R(0, 43, kWidth - 1, kHeight - 1);
+			break;
+		case kDocument:
+			places[n++] = R(8, 144, 132, 168);
+			places[n++] = R(142, 144, 266, 168);
+			places[n++] = R(240, 250, 408, 308);
+			break;
+		case kControl:
+			for (int i = 0; i < 4; i++)
+				places[n++] = R(8 + i * 64, 52, 66 + i * 64, 82);
+			places[n++] = R(276, 144, 412, 168);
+			places[n++] = R(8, 178, 87, 201);
+			places[n++] = R(162, 355, 178, 374);
+			break;
+		case kMenu:
+			places[n++] = R(0, 22, kWidth - 1, 42);
+			places[n++] = R(270, 43, 412, 120);
+			break;
+		case kSelection:
+			places[n++] = R(271, 68, 411, 86);
+			places[n++] = BRect(list.left, list.top + S(20), list.right, list.top + S(40) - 1);
+			break;
+		case kList:
+			places[n++] = list;
+			break;
+		case kTooltip:
+			places[n++] = R(240, 214, 408, 240);
+			break;
+		case kWindowTab:
+			places[n++] = R(0, 0, 150, 22);
+			break;
+		case kAccent:
+			if (fTheme.buttonCaps > 0 && fTheme.capColor.alpha == 0) {
+				places[n++] = R(8, 52, 66, 82);
+				places[n++] = R(136, 52, 194, 82);
+				places[n++] = R(200, 52, 258, 82);
+			}
+			places[n++] = R(72, 52, 130, 82);	// default button
+			for (int i = 1; i < 4; i++)
+				places[n++] = R(10 + i * 64, 94, 25 + i * 64, 109);
+			for (int i = 1; i < 3; i++)
+				places[n++] = R(10 + i * 64, 118, 25 + i * 64, 133);
+			places[n++] = R(142, 144, 266, 168);	// focused field
+			places[n++] = R(8, 197, 87, 201);		// line under the tab
+			places[n++] = R(248, 277, 320, 295);	// link
+			places[n++] = R(8, 322, 268, 338);		// progress
+			places[n++] = R(8, 361, 178, 368);		// slider
+			break;
+		case kBorder:
+			for (int i = 0; i < 4; i++)
+				places[n++] = R(8 + i * 64, 52, 66 + i * 64, 82);
+			places[n++] = R(10, 94, 25, 109);
+			places[n++] = R(10, 118, 25, 133);
+			places[n++] = R(8, 144, 132, 168);
+			places[n++] = R(276, 144, 412, 168);
+			places[n++] = R(270, 43, 412, 120);
+			places[n++] = R(88, 197, 247, 201);
+			places[n++] = list.InsetByCopy(-1, -1);
+			break;
+		case kScrollBar:
+		{
+			const float left = list.right + S(2);
+			places[n++] = BRect(left, list.top, left + fTheme.scrollWidth, list.bottom);
+			places[n++] = R(8, 322, 412, 338);	// trough of the progress bar
+			break;
+		}
+		case kMark:
+			for (int i = 1; i < 4; i++)
+				places[n++] = R(10 + i * 64, 94, 25 + i * 64, 109);
+			for (int i = 1; i < 3; i++)
+				places[n++] = R(10 + i * 64, 118, 25 + i * 64, 133);
+			break;
+	}
+	return n;
+}
+
+
+void
+PreviewView::_DrawHighlight()
+{
+	if (fHighlight < 0)
+		return;
+	const float wave = sinf((float)(fPulseTime % kPulse) / kPulse * 3.14159265f);
+	const uint8 alpha = (uint8)(255 * wave);
+
+	BRect places[kMaxPlaces];
+	const int32 count = _Places(fHighlight, places);
+	PushState();
+	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	for (int32 i = 0; i < count; i++) {
+		const BRect& place = places[i];
+		const BRect r(place.left * fZoom, place.top * fZoom,
+			(place.right + 1) * fZoom - 1, (place.bottom + 1) * fZoom - 1);
+		// bright inside a dark edge: one of the two shows on any theme
+		SetHighColor(255, 40, 170, alpha);
+		StrokeRect(r.InsetByCopy(-1, -1));
+		StrokeRect(r.InsetByCopy(-2, -2));
+		SetHighColor(0, 0, 0, alpha);
+		StrokeRect(r.InsetByCopy(-3, -3));
+		SetHighColor(255, 255, 255, alpha);
+		StrokeRect(r);
+	}
+	PopState();
 }
 
 
@@ -279,12 +427,15 @@ PreviewView::_Render()
 	look.DrawMenuBackground(v, r, all, panel, 0, borders);
 	v->SetHighColor(t.bg[kBorder]);
 	v->StrokeRect(menu);
-	_Text(v, "Open", P(284, 61), t.fg[kMenu]);
-	r = R(271, 68, 411, 86);
+	// (while playing the highlight goes back and forth, to show how it arrives)
+	const bool upper = touched && (fTheme.animations & kAnimMenuFade) != 0;
+	r = upper ? R(271, 48, 411, 66) : R(271, 68, 411, 86);
 	look.DrawMenuItemBackground(v, r, all, panel, BControlLook::B_ACTIVATED, borders);
-	_Text(v, "Recent", P(284, 81), t.fg[kSelection]);
+	_Text(v, "Open", P(284, 61), upper ? t.fg[kSelection] : t.fg[kMenu]);
+	_Text(v, "Recent", P(284, 81), upper ? t.fg[kMenu] : t.fg[kSelection]);
 	r = R(398, 72, 406, 82);
-	look.DrawArrowShape(v, r, all, t.fg[kSelection], BControlLook::B_RIGHT_ARROW, 0, B_NO_TINT);
+	look.DrawArrowShape(v, r, all, upper ? t.fg[kMenu] : t.fg[kSelection],
+		BControlLook::B_RIGHT_ARROW, 0, B_NO_TINT);
 	v->SetHighColor(t.bg[kBorder]);
 	v->StrokeLine(P(278, 94), P(404, 94));
 	_Text(v, "Quit", P(284, 112), t.fg[kMenu]);
@@ -298,6 +449,9 @@ PreviewView::_Render()
 		uint32 state = states[i];
 		if (i == 0 && touched)
 			state |= BControlLook::B_HOVER;
+		// (a press to show the ripple)
+		if (i == 2 && playing && fTime % 800000 > 400000)
+			state = 0;
 		look.DrawButtonFrame(v, r, all, control, panel, state, borders);
 		look.DrawButtonBackground(v, r, all, control, state, borders);
 		rgb_color text = t.fg[kControl];
@@ -357,12 +511,14 @@ PreviewView::_Render()
 	// tabs
 	for (int i = 0; i < 3; i++) {
 		r = R(8 + i * 80, 178, 87 + i * 80, 201);
-		if (i == 0)
+		// (the selected tab changes while playing, if its line slides)
+		const int selected = touched && (fTheme.animations & kAnimTabSlide) != 0 ? 2 : 0;
+		if (i == selected)
 			look.DrawActiveTab(v, r, all, panel, 0, borders);
 		else
 			look.DrawInactiveTab(v, r, all, panel, 0, borders);
 		_Text(v, i == 0 ? "General" : (i == 1 ? "Colors" : "More"),
-			P(24 + i * 80, 194), i == 0 ? t.fg[kControl] : t.fg[kPanel]);
+			P(24 + i * 80, 194), i == selected ? t.fg[kControl] : t.fg[kPanel]);
 	}
 
 	// list with a scroll bar

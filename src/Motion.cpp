@@ -104,6 +104,28 @@ Motion::Change(BView* view, int32 kind, BRect where, bool value, bigtime_t durat
 }
 
 
+float
+Motion::Since(BView* view, int32 kind, BRect where, bool value, bigtime_t duration)
+{
+	if (view == NULL || !_Visible(view))
+		return 1;
+	bigtime_t now = fClock >= 0 ? fClock : system_time();
+	bool isNew;
+	State& state = _State(view, kind, where, isNew);
+	if (isNew) {
+		state.value = value;
+		state.since = now - duration;
+		return 1;
+	}
+	if (value && !state.value) {
+		state.since = now;
+		_Run(state, view, 30000, duration);
+	}
+	state.value = value;
+	return std::max(0.0f, std::min(1.0f, (float)(now - state.since) / duration));
+}
+
+
 bool
 Motion::Changed(BView* view, int32 kind, BRect where, bool value)
 {

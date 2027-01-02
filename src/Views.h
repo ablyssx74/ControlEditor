@@ -27,6 +27,8 @@ public:
 			void			SetZoom(int32 zoom);
 			// shows the theme's animations for a few seconds
 			void			Play();
+			// pulses an outline around what is drawn in a color of this role
+			void			Highlight(int32 role);
 	virtual	void			MessageReceived(BMessage* message);
 			BBitmap*		Bitmap() const { return fBitmap; }
 
@@ -39,6 +41,8 @@ private:
 			void			_Render();
 			void			_Text(BView* view, const char* text, BPoint where, rgb_color color);
 			void			_ScrollRange();
+			int32			_Places(int32 role, BRect* places) const;
+			void			_DrawHighlight();
 
 			Theme			fTheme;
 			BBitmap*		fBitmap;
@@ -49,6 +53,9 @@ private:
 			bigtime_t		fTime;		// while playing, else -1
 			bool			fCurrent;	// ShowCurrent()
 			bool			fSystem;	// draw with the system's control look
+			BMessageRunner*	fPulser;
+			int32			fHighlight;	// a role, or -1
+			bigtime_t		fPulseTime;
 };
 
 // A color over a checkerboard, so that transparency shows.

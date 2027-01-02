@@ -106,7 +106,7 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 	rgb_color color, rgb_color shown, rgb_color back, float shadow, float usual)
 	:
 	BWindow(BRect(0, 0, 100, 100),
-		kind == kDrawCorner ? "Button corner" : kind == kDrawGrip ? "Thumb grip"
+		kind == kDrawCap ? "Button end cap" : kind == kDrawCorner ? "Button corner" : kind == kDrawGrip ? "Thumb grip"
 			: kind == kDrawScroll ? "Scroll bar arrow" : kind == kDrawArrow ? "Arrow" : kind == kDrawRadio ? "Radio mark" : "Check mark", B_FLOATING_WINDOW_LOOK,
 		B_NORMAL_WINDOW_FEEL,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_NOT_RESIZABLE
@@ -147,7 +147,16 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 				: "Dashed line: the usual size of an arrow.")
 			: "programs usually cut off the left side."
 	};
-	if (kind == kDrawCorner) {
+	if (kind == kDrawCap) {
+		lines[0] = "The dashed square is the left end cap: its left side";
+		lines[1] = "is the button's edge. The shape is mirrored to the";
+		lines[2] = "right end. Empty: a plain block.";
+		// a cap is a shape more often than lines
+		if (fMark.count == 0) {
+			fMark.filled = 1;
+			fFilled->SetValue(B_CONTROL_ON);
+		}
+	} else if (kind == kDrawCorner) {
 		lines[0] = "The dashed square is a button's top left corner.";
 		lines[1] = "Click its edge from the left side up to the top;";
 		lines[2] = "it is mirrored to the other corners. Empty: round.";
@@ -175,6 +184,7 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 			new BMessage(kMsgPickColor));
 		fPicker->SetValue(fInk);
 		BView* reset = new BButton("Theme color", new BMessage(kMsgThemeColor));
+		// (end caps throw no shadow)
 		fOwnShadow = new BCheckBox("ownshadow", "Own shadow:", new BMessage(kMsgOwnShadow));
 		fOwnShadow->SetValue(shadow >= 0 ? B_CONTROL_ON : B_CONTROL_OFF);
 		fShadow = new BSlider("shadow", NULL, NULL, 0, 100, B_HORIZONTAL);
@@ -190,6 +200,10 @@ MarkWindow::MarkWindow(const Mark& mark, int32 kind, BMessenger editor, BRect ov
 				.Add(fOwnShadow)
 				.Add(fShadow)
 			.End();
+		if (kind == kDrawCap) {
+			fOwnShadow->Hide();
+			fShadow->Hide();
+		}
 	}
 
 	CenterIn(over);
