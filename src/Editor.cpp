@@ -8,6 +8,7 @@
 #include <Directory.h>
 #include <Entry.h>
 #include <LayoutBuilder.h>
+#include <List.h>
 #include <ListView.h>
 #include <MenuBar.h>
 #include <MenuField.h>
@@ -806,7 +807,7 @@ private:
 
 class EditorApp : public BApplication {
 public:
-	EditorApp(status_t* status) : BApplication(kSignature, status) {}
+	EditorApp() : BApplication(kSignature) {}
 
 	virtual void ReadyToRun()
 	{
@@ -852,7 +853,7 @@ main(int argc, char** argv)
 {
 	if (argc > 1) {
 		// command line use, also the way back if the desktop is hard to use
-		BApplication app("application/x-vnd.ablyss-ControlEditor-cli");
+		BApplication app(kSignature);
 		BString error;
 		if (strcmp(argv[1], "--revert") == 0) {
 			if (RevertTheme(error) == B_OK)
@@ -873,16 +874,18 @@ main(int argc, char** argv)
 		fprintf(stderr, "%s\n", error.String());
 		return 1;
 	}
-	status_t status;
-	EditorApp app(&status);
-	// started again (from a Terminal, say): bring the running one forward. (Only the
-	// constructor can tell: asked before it, the roster may already know this very program.)
-	if (status == B_ALREADY_RUNNING) {
-		be_roster->ActivateApp(be_roster->TeamFor(kSignature));
-		return 0;
+	EditorApp app;
+	// started again (from a Terminal, say): bring the running one forward. The
+	// older of two stays, so two started at once do not both leave.
+	BList teams;
+	be_roster->GetAppList(kSignature, &teams);
+	for (int32 i = 0; i < teams.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		if (team < app.Team()) {
+			be_roster->ActivateApp(team);
+			return 0;
+		}
 	}
-	if (status != B_OK)
-		return 1;
 	app.Run();
 	return 0;
 }

@@ -2,8 +2,9 @@
 
 resource app_signature "application/x-vnd.ablyss-ControlEditor";
 
-// one editor at a time
-resource app_flags B_EXCLUSIVE_LAUNCH;
+// more than one, so that --apply and --revert run beside an open editor; the
+// editor itself sees to there being one
+resource app_flags B_MULTIPLE_LAUNCH;
 
 resource vector_icon array {
 	$"6E636966090114213DFF01FFFFFFFF01F4F7FDFF01000000200100000038012F"

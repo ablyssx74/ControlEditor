@@ -7,6 +7,8 @@ CXXFLAGS ?= -O2 -g
 # the About window shows it
 CXXFLAGS += -DAPP_VERSION=\"v$(shell cat VERSION)\"
 CXXFLAGS += -fPIC -Wall -Wno-multichar
+# see the comment in it
+CXXFLAGS += -include src/Names.h
 # 32 bit Haiku builds most programs with gcc 2.95, which knows neither of these
 ifneq ($(shell $(CXX) -dumpversion | cut -c1-2),2.)
 CXXFLAGS += -std=c++17 -Wextra -Wno-unused-parameter
@@ -38,7 +40,7 @@ $(OUT)/ControlEditor.rsrc: src/ControlEditor.rdef | $(OUT)
 	rc -o $@ $<
 
 $(OUT)/ControlEditorLook: src/AddOn.cpp src/EditorLook.cpp src/Motion.cpp src/Theme.cpp src/*.h | $(OUT)
-	$(CXX) $(CXXFLAGS) -shared $(filter %.cpp,$^) -o $@ $(LOOK_LIBS)
+	$(CXX) $(CXXFLAGS) -shared -Wl,-Bsymbolic $(filter %.cpp,$^) -o $@ $(LOOK_LIBS)
 
 $(OUT):
 	mkdir -p $(OUT)

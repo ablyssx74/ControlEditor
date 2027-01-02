@@ -118,8 +118,9 @@ rdef = '''// written by icon/make-icon.py
 
 resource app_signature "application/x-vnd.ablyss-ControlEditor";
 
-// one editor at a time
-resource app_flags B_EXCLUSIVE_LAUNCH;
+// more than one, so that --apply and --revert run beside an open editor; the
+// editor itself sees to there being one
+resource app_flags B_MULTIPLE_LAUNCH;
 
 resource vector_icon array {
 %s};
